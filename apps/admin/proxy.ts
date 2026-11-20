@@ -1,7 +1,6 @@
 import { authMiddleware, redirectToSignIn, requireRole } from '@aah/auth/middleware/nextjs';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const middleware = authMiddleware({
+export const proxy = authMiddleware({
   basePath: '/admin',
   publicRoutes: ['/sign-in(.*)', '/sign-up(.*)', '/api/health'],
   afterAuth(auth, req) {
@@ -15,9 +14,12 @@ const middleware = authMiddleware({
   },
 });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default middleware as any;
+export default proxy;
 
 export const config = {
-  matcher: ['/((?!.+\\.[\\w]+$|_next).*)', '/', '/(api|trpc)(.*)'],
+  matcher: [
+    '/((?!.+\\.[\\w]+$|_next|api/health(?:/|$)|admin/api/health(?:/|$)).*)',
+    '/',
+    '/(api(?!/health(?:/|$))|trpc)(.*)',
+  ],
 };

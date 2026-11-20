@@ -11,6 +11,60 @@ pnpm list zod
 # Should show zod@3.23.8 in packages/config
 ```
 
+## Local Multi-Zone & Monorepo Setup
+
+### Next.js App `.env.local` Symlinks
+
+Next.js loads `.env*` files from each app's directory (`apps/main`, `apps/student`, `apps/admin`) rather than the monorepo root `.env`. Both `.env` and `.env*.local` are gitignored in `.gitignore`, so you can maintain a single root `.env` by symlinking each app's `.env.local` to it:
+
+```bash
+ln -sf ../../.env apps/main/.env.local
+ln -sf ../../.env apps/student/.env.local
+ln -sf ../../.env apps/admin/.env.local
+```
+
+### Non-Colliding Local Multi-Zone & Microservice Ports
+
+When running the Next.js multi-zone apps alongside backend Hono microservices locally, `packages/config/env/index.ts` and `.env.example` assign `PORT` defaults (`3001`–`3003`) that collide with `apps/student` (`:3001`), `apps/admin` (`:3002`), and optional `DOCS_APP_URL` (`:3003`). Set explicit non-colliding `4001`–`4007` ports for the backend Hono services:
+
+| Workspace | Env Variable(s) | Config / App Default | Non-Colliding Local Port |
+|-----------|-----------------|----------------------|--------------------------|
+| `apps/main` (`@aah/main`) | `PORT`, `NEXT_PUBLIC_APP_URL` | `:3000` | `:3000` |
+| `apps/student` (`@aah/student`) | `STUDENT_PORTAL_URL` | `:3001` | `:3001` |
+| `apps/admin` (`@aah/admin`) | `ADMIN_PORTAL_URL` | `:3002` | `:3002` |
+| Docs zone (optional, no `apps/docs` workspace) | `DOCS_APP_URL` | `:3003` (omit if not running docs) | `:3003` (optional) |
+| `services/user` (`@aah/service-user`) | `PORT`, `USER_SERVICE_URL` | `:3001` | `:4001` |
+| `services/advising` (`@aah/service-advising`) | `PORT`, `ADVISING_SERVICE_URL` | `:3002` | `:4002` |
+| `services/compliance` (`@aah/service-compliance`) | `PORT`, `COMPLIANCE_SERVICE_URL` | `:3003` | `:4003` |
+| `services/monitoring` (`@aah/service-monitoring`) | `PORT`, `MONITORING_SERVICE_URL` | `:3004` | `:4004` |
+| `services/support` (`@aah/service-support`) | `PORT`, `SUPPORT_SERVICE_URL` | `:3005` | `:4005` |
+| `services/integration` (`@aah/service-integration`) | `PORT`, `INTEGRATION_SERVICE_URL` | `:3006` | `:4006` |
+| `services/ai` (`@aah/service-ai`) | `PORT`, `AI_SERVICE_URL` | `:3007` | `:4007` |
+
+Notes:
+- Configure `USER_SERVICE_URL` through `AI_SERVICE_URL` in root `.env` (`http://localhost:4001` through `http://localhost:4007`), and set `STUDENT_PORTAL_URL=http://localhost:3001` and `ADMIN_PORTAL_URL=http://localhost:3002` (`DOCS_APP_URL` is only needed when running a docs app).
+- `apps/main/lib/services/serviceClient.ts` (`getDefaultPort`) swaps `compliance` (`3002`) and `advising` (`3003`) relative to `packages/config/env/index.ts` and `.env.example` (and also includes a `coach: 3008` fallback), so always set explicit `*_SERVICE_URL` variables in `.env`.
+- Because root `.env` sets `PORT=3000` for `apps/main` and services read `PORT` (`user`, `advising`, `compliance`, `support`, and `ai` also fall back to `../../.env`), pass `PORT` per service (or in `services/<service>/.env`) when launching services locally:
+
+```bash
+PORT=4001 pnpm --filter @aah/service-user dev
+PORT=4002 pnpm --filter @aah/service-advising dev
+PORT=4003 pnpm --filter @aah/service-compliance dev
+PORT=4004 pnpm --filter @aah/service-monitoring dev
+PORT=4005 pnpm --filter @aah/service-support dev
+PORT=4006 pnpm --filter @aah/service-integration dev
+PORT=4007 pnpm --filter @aah/service-ai dev
+```
+
+### Corepack Non-Interactive `pnpm` Usage
+
+Root `package.json` pins `"packageManager": "pnpm@10.11.0"`. In automated, CI, or agent shells, Corepack can pause on an interactive download confirmation prompt if that version is not already cached. Prefix `pnpm` commands with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` (or export it in your shell):
+
+```bash
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm install
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm --filter @aah/config type-check
+```
+
 ## Development
 
 ### Test Environment Validation

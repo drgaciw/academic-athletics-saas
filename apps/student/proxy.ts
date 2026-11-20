@@ -1,6 +1,6 @@
 import { authMiddleware, redirectToSignIn, requireRole } from '@aah/auth/middleware/nextjs';
 
-export default authMiddleware({
+export const proxy = authMiddleware({
   basePath: '/student',
   publicRoutes: ['/sign-in(.*)', '/sign-up(.*)', '/api/health'],
   afterAuth(auth, req) {
@@ -14,6 +14,12 @@ export default authMiddleware({
   },
 });
 
+export default proxy;
+
 export const config = {
-  matcher: ['/((?!.+\\.[\\w]+$|_next).*)', '/', '/(api|trpc)(.*)'],
+  matcher: [
+    '/((?!.+\\.[\\w]+$|_next|api/health(?:/|$)|student/api/health(?:/|$)).*)',
+    '/',
+    '/(api(?!/health(?:/|$))|trpc)(.*)',
+  ],
 };
