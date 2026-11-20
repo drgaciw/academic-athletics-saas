@@ -309,3 +309,121 @@ export interface Difference {
   /** Type of difference */
   type: 'missing' | 'extra' | 'different' | 'type-mismatch';
 }
+
+/**
+ * Cloudflare Workers AI typesafe/jev question primitive types
+ */
+export type JevQuestionType = 'noul' | 'choice' | 'score';
+
+/**
+ * Binary calibrated probability question (P(yes) in [0, 1])
+ */
+export interface JevNoulQuestion {
+  type: 'noul';
+  instructions: string;
+  criteria?: {
+    true: string;
+    false: string;
+  };
+  /** Minimum calibrated P(yes) required to pass (default: 0.85) */
+  minProbability?: number;
+  /** If true, failing this question fails the entire rubric regardless of weighted score */
+  hardGate?: boolean;
+  weight?: number;
+}
+
+/**
+ * Categorical selection question with per-choice probabilities
+ */
+export interface JevChoiceQuestion {
+  type: 'choice';
+  instructions: string;
+  criteria: Record<string, string>;
+  /** Allowed choice key(s) for passing the rubric */
+  passingChoices?: string[];
+  /** Minimum calibrated confidence required (default: 0.75) */
+  minConfidence?: number;
+  hardGate?: boolean;
+  weight?: number;
+}
+
+/**
+ * Ordered multi-level graded spectrum question
+ */
+export interface JevScoreQuestion {
+  type: 'score';
+  instructions: string;
+  /** Ordered spectrum from lowest (index 0) to highest (index N-1) */
+  criteria: string[];
+  /** Minimum normalized score (0-1) required to pass (default: 0.75) */
+  minScore?: number;
+  hardGate?: boolean;
+  weight?: number;
+}
+
+/**
+ * Union of supported Jev question primitives
+ */
+export type JevQuestion = JevNoulQuestion | JevChoiceQuestion | JevScoreQuestion;
+
+/**
+ * Executable Jev rubric definition
+ */
+export interface JevRubric {
+  id: string;
+  name: string;
+  description: string;
+  /** Minimum overall weighted score (0-1) to pass when all hardGates pass */
+  passingScore: number;
+  questions: Record<string, JevQuestion>;
+}
+
+/**
+ * Wire-format Jev question stripped of local threshold/gate metadata
+ */
+export interface JevWireQuestion {
+  type: JevQuestionType;
+  instructions: string;
+  criteria?: { true: string; false: string } | Record<string, string> | string[];
+}
+
+/**
+ * Wire payload sent to Cloudflare Workers AI typesafe/jev
+ */
+export interface JevPayload {
+  state: string | Record<string, unknown>;
+  questions: Record<string, JevWireQuestion>;
+}
+
+/**
+ * Deterministic gate decision action
+ */
+export type JevDecisionAction = 'PROCEED' | 'ESCALATE_TO_HUMAN' | 'BLOCK';
+
+/**
+ * Per-question evaluation details
+ */
+export interface JevQuestionEvaluation {
+  questionKey: string;
+  type: JevQuestionType;
+  score: number;
+  passed: boolean;
+  hardGate: boolean;
+  rawValue: unknown;
+  confidence?: number;
+  selectedChoice?: string;
+  reason?: string;
+}
+
+/**
+ * Configuration for JevScorer
+ */
+export interface JevScorerConfig {
+  accountId?: string;
+  apiToken?: string;
+  gatewayUrl?: string;
+  model?: string;
+  rubric: JevRubric;
+  /** Optional custom fetch implementation for testing */
+  fetchImpl?: typeof fetch;
+}

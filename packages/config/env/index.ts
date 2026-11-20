@@ -92,8 +92,31 @@ export const integrationServiceEnvSchema = baseEnvSchema.extend({
   EMAIL_FROM: z.string().email(),
   EMAIL_FROM_NAME: z.string(),
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.string().url().optional(),
   CANVAS_API_URL: z.string().url().optional(),
   CANVAS_API_TOKEN: z.string().optional(),
+  BLACKBOARD_API_URL: z.string().url().optional(),
+  BLACKBOARD_API_TOKEN: z.string().optional(),
+  SIS_API_URL: z.string().url().optional(),
+  SIS_API_KEY: z.string().optional(),
+  PARCHMENT_API_URL: z.string().url().optional(),
+  PARCHMENT_API_KEY: z.string().optional(),
+  NSC_API_URL: z.string().url().optional(),
+  NSC_API_KEY: z.string().optional(),
+})
+
+const optionalUrlFromEnv = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+  z.string().url().optional()
+)
+
+export const jevEnvSchema = z.object({
+  CLOUDFLARE_ACCOUNT_ID: z.string().min(1),
+  CLOUDFLARE_API_TOKEN: z.string().min(1),
+  CLOUDFLARE_AI_GATEWAY_URL: optionalUrlFromEnv,
+  JEV_MODEL_ID: z.string().min(1).default('typesafe/jev'),
 })
 
 export const aiServiceEnvSchema = baseEnvSchema.extend({
@@ -109,6 +132,10 @@ export const aiServiceEnvSchema = baseEnvSchema.extend({
   LANGFUSE_PUBLIC_KEY: z.string().optional(),
   LANGFUSE_SECRET_KEY: z.string().optional(),
   LANGFUSE_HOST: z.string().url().default('https://cloud.langfuse.com'),
+  CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
+  CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
+  CLOUDFLARE_AI_GATEWAY_URL: optionalUrlFromEnv,
+  JEV_MODEL_ID: z.string().default('typesafe/jev'),
 })
 
 // =============================================================================
@@ -122,6 +149,7 @@ export type ComplianceServiceEnv = z.infer<typeof complianceServiceEnvSchema>
 export type MonitoringServiceEnv = z.infer<typeof monitoringServiceEnvSchema>
 export type SupportServiceEnv = z.infer<typeof supportServiceEnvSchema>
 export type IntegrationServiceEnv = z.infer<typeof integrationServiceEnvSchema>
+export type JevEnv = z.infer<typeof jevEnvSchema>
 export type AIServiceEnv = z.infer<typeof aiServiceEnvSchema>
 
 /**

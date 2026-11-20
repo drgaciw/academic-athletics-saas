@@ -1,0 +1,63 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":preserveSemverRanges"
+  ],
+  "packageRules": [
+    {
+      "groupName": "Next.js & ESLint Config Next",
+      "matchPackageNames": ["next", "eslint-config-next"]
+    },
+    {
+      "groupName": "React & React DOM (Runtime + Types)",
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"]
+    },
+    {
+      "groupName": "Tailwind CSS & PostCSS",
+      "matchPackageNames": ["tailwindcss", "@tailwindcss/postcss", "postcss", "autoprefixer", "tailwind-merge"]
+    },
+    {
+      "groupName": "Vercel AI SDK & Providers",
+      "matchPackageNames": ["ai", "@ai-sdk/openai", "@ai-sdk/anthropic", "@ai-sdk/react"]
+    },
+    {
+      "groupName": "LangChain Ecosystem",
+      "matchPackageNames": ["langchain", "@langchain/core", "@langchain/openai", "@langchain/anthropic", "@langchain/community"]
+    },
+    {
+      "groupName": "Langfuse Observability",
+      "matchPackageNames": ["langfuse", "langfuse-vercel"]
+    },
+    {
+      "groupName": "Clerk Authentication",
+      "matchPackageNames": ["@clerk/nextjs", "@clerk/backend"]
+    },
+    {
+      "groupName": "Prisma ORM",
+      "matchPackageNames": ["prisma", "@prisma/client"]
+    },
+    {
+      "groupName": "Hono Framework",
+      "matchPackageNames": ["hono", "@hono/zod-validator"]
+    },
+    {
+      "groupName": "Radix UI Primitives",
+      "matchPackageNames": ["/^@radix-ui\\//"]
+    },
+    {
+      "groupName": "Jest Testing Stack",
+      "matchPackageNames": ["jest", "jest-environment-node", "@types/jest", "ts-jest"]
+    },
+    {
+      "groupName": "TypeScript ESLint",
+      "matchPackageNames": ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser", "eslint", "eslint-config-prettier", "eslint-plugin-react-hooks"]
+    },
+    {
+      "description": "Hold TypeScript 7.x and @types/node 26.x until Node LTS and compiler ecosystem stabilize",
+      "matchPackageNames": ["typescript", "@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}
