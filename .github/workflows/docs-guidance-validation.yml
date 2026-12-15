@@ -1,0 +1,20 @@
+name: Documentation and skills validation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    # Advisory only. Existing build, test, and browser smoke jobs stay independent.
+    uses: drgaciw/agents-skills-repo/.github/workflows/reusable-docs-validation.yml@1647eabb2864628a36a02946d5d0ef1167ecf5f7
+    with:
+      docs_paths: |
+        docs/README.md
+        docs/architecture/
+      skill_paths: |
+        .claude/skills/code-reviewer/
+        .claude/skills/senior-qa/
