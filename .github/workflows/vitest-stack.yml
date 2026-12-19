@@ -35,7 +35,7 @@ jobs:
     steps:
       # ===== PHASE 0: Setup =====
       - name: 'Phase 0: Checkout repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -218,7 +218,7 @@ jobs:
       - name: 'Phase 5: Create PR #14 (Layer 1)'
         id: pr14
         if: ${{ github.event.inputs.create_prs == 'true' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const owner = '${{ env.REPO_OWNER }}';
@@ -269,7 +269,7 @@ jobs:
       - name: 'Phase 5: Create PR #15 (Layer 2)'
         id: pr15
         if: ${{ github.event.inputs.create_prs == 'true' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const owner = '${{ env.REPO_OWNER }}';
@@ -329,7 +329,7 @@ jobs:
       - name: 'Phase 5: Create PR #16 (Layer 3)'
         id: pr16
         if: ${{ github.event.inputs.create_prs == 'true' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const owner = '${{ env.REPO_OWNER }}';
@@ -447,7 +447,7 @@ jobs:
 
       - name: 'Phase 6: Upload Summary'
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vitest-stack-summary
           path: SUMMARY.md

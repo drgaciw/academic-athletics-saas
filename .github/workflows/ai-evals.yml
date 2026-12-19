@@ -50,12 +50,12 @@ jobs:
       should_run_evals: ${{ steps.check.outputs.should_run }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Check for path changes
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -149,17 +149,17 @@ jobs:
 
       - name: Checkout code
         if: matrix.eval_suite.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         if: matrix.eval_suite.enabled == 'true'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
 
       - name: Setup Node.js
         if: matrix.eval_suite.enabled == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'pnpm'
@@ -167,7 +167,7 @@ jobs:
       - name: Restore dependency cache
         if: matrix.eval_suite.enabled == 'true'
         id: cache-deps
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules
@@ -284,7 +284,7 @@ jobs:
 
       - name: Upload eval results
         if: matrix.eval_suite.enabled == 'true' && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-results-${{ matrix.eval_suite.name }}
           path: packages/ai-evals/eval-results/
@@ -304,7 +304,7 @@ jobs:
 
       - name: Upload markdown report
         if: matrix.eval_suite.enabled == 'true' && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-report-${{ matrix.eval_suite.name }}
           path: packages/ai-evals/eval-results/${{ matrix.eval_suite.name }}-report.md
@@ -386,7 +386,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Download all eval results
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: eval-results-*
           path: eval-results
@@ -439,7 +439,7 @@ jobs:
           echo "accuracy=$ACCURACY" >> $GITHUB_OUTPUT
 
       - name: Generate PR comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const totalTests = parseInt('${{ steps.aggregate.outputs.total_tests }}');
