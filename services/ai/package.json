@@ -18,10 +18,10 @@
     "@aah/auth": "workspace:*",
     "@aah/config": "workspace:*",
     "@aah/database": "workspace:*",
-    "@ai-sdk/anthropic": "^3.0.65",
-    "@ai-sdk/openai": "^3.0.65",
+    "@ai-sdk/anthropic": "^3.0.148",
+    "@ai-sdk/openai": "^3.0.150",
     "@hono/zod-validator": "^0.8.0",
-    "ai": "^6.0.191",
+    "ai": "^6.0.351",
     "compromise": "^14.14.0",
     "crypto-js": "^4.2.0",
     "hono": "^4.7.11",
@@ -35,12 +35,18 @@
     "@types/node": "^22.8.6",
     "jest": "^30.4.1",
     "jest-environment-node": "^30.4.1",
-    "ts-jest": "^29.4.0",
+    "ts-jest": "^29.4.15",
     "tsup": "^8.3.5",
     "tsx": "^4.19.1",
     "typescript": "^5.9.3"
   },
-  "keywords": ["ai", "llm", "rag", "agents", "conversational-ai"],
+  "keywords": [
+    "ai",
+    "llm",
+    "rag",
+    "agents",
+    "conversational-ai"
+  ],
   "engines": {
     "node": ">=20.19.0"
   }

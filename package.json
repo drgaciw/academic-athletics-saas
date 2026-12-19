@@ -42,7 +42,7 @@
     "@playwright/test": "^1.55.1",
     "@types/node": "^22.8.6",
     "husky": "^9.1.7",
-    "lint-staged": "^15.5.2",
+    "lint-staged": "^16.2.7",
     "prettier": "^3.7.4",
     "turbo": "^2.7.1",
     "typescript": "^5.9.3"
@@ -59,12 +59,12 @@
   "engines": {
     "node": ">=20.19.0",
     "npm": ">=10.0.0",
-    "pnpm": ">=10.0.0"
+    "pnpm": ">=10.11.0"
   },
   "packageManager": "pnpm@10.11.0",
   "pnpm": {
     "overrides": {
-      "ai": "^6.0.191",
+      "ai": "^6.0.351",
       "@clerk/shared": "^4.15.0"
     }
   },

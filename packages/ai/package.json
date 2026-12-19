@@ -10,11 +10,11 @@
   },
   "dependencies": {
     "@aah/database": "workspace:*",
-    "@ai-sdk/anthropic": "^3.0.65",
-    "@ai-sdk/openai": "^3.0.65",
+    "@ai-sdk/anthropic": "^3.0.148",
+    "@ai-sdk/openai": "^3.0.150",
     "@anthropic-ai/sdk": "^0.30.0",
     "@prisma/client": "^7.8.0",
-    "ai": "^6.0.191",
+    "ai": "^6.0.351",
     "ioredis": "^5.8.2",
     "langfuse": "^3.26.0",
     "langfuse-vercel": "^3.38.6",
@@ -29,8 +29,8 @@
     "@types/node": "^22.8.6",
     "jest": "^30.4.1",
     "jest-environment-node": "^30.4.1",
-    "ts-jest": "^29.4.0",
+    "ts-jest": "^29.4.15",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.6"
+    "vitest": "^4.1.12"
   }
 }

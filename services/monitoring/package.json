@@ -18,19 +18,24 @@
     "@aah/auth": "workspace:*",
     "@aah/api-utils": "workspace:*",
     "@aah/config": "workspace:*",
-    "pusher": "^5.2.0",
+    "pusher": "^5.3.4",
     "pusher-js": "^8.4.0-rc2",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "tsx": "^4.7.0",
-    "tsup": "^8.0.0",
+    "tsx": "^4.19.1",
+    "tsup": "^8.3.5",
     "typescript": "^5.9.3",
     "@types/node": "^22.8.6",
     "jest": "^30.4.1",
     "@types/jest": "^30.0.0"
   },
-  "keywords": ["monitoring", "analytics", "alerts", "performance-tracking"],
+  "keywords": [
+    "monitoring",
+    "analytics",
+    "alerts",
+    "performance-tracking"
+  ],
   "engines": {
     "node": ">=20.19.0"
   }

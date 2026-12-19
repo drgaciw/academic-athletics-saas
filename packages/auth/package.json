@@ -27,6 +27,6 @@
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
-    "hono": "^4.0.0"
+    "hono": "^4.7.11"
   }
 }

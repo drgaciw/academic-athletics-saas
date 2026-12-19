@@ -4,7 +4,7 @@
   "main": "./index.tsx",
   "types": "./index.tsx",
   "peerDependencies": {
-    "@clerk/nextjs": ">=7.0.0"
+    "@clerk/nextjs": "^7.4.1"
   },
   "peerDependenciesMeta": {
     "@clerk/nextjs": {
@@ -34,13 +34,13 @@
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.0",
+    "@testing-library/react": "^16.3.3",
     "@types/jest": "^30.0.0",
     "@types/react": "^19.2.0",
     "@types/react-big-calendar": "^1.16.3",
     "jest": "^30.4.1",
     "jest-environment-jsdom": "^30.4.1",
-    "ts-jest": "^29.4.0",
+    "ts-jest": "^29.4.15",
     "typescript": "^5.9.3"
   }
 }
