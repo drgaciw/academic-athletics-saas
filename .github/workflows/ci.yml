@@ -85,3 +85,7 @@ jobs:
         run: pnpm run test:e2e
         env:
           CI: 'true'
+          # Prefer real test-instance secrets when configured; fall back to
+          # syntactically valid development placeholders so Next.js/Clerk boot.
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || 'pk_test_Y2xlcmsuY2kuZXhhbXBsZS5jb20k' }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY || 'sk_test_ci_placeholder_key_not_real' }}
