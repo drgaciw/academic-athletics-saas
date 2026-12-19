@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "",
-  "buildCommand": "",
+  "installCommand": "echo 'No dependencies'",
+  "buildCommand": "mkdir -p public && printf 'User-agent: *\\nDisallow: /api/\\n' > public/robots.txt",
   "rewrites": [
     {
       "source": "/docs/api/health",
@@ -15,5 +15,6 @@
       "source": "/",
       "destination": "/api/guide"
     }
-  ]
+  ],
+  "outputDirectory": "public"
 }
