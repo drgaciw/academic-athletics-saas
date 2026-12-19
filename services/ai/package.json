@@ -20,7 +20,7 @@
     "@aah/database": "workspace:*",
     "@ai-sdk/anthropic": "^3.0.148",
     "@ai-sdk/openai": "^3.0.150",
-    "@hono/zod-validator": "^0.8.0",
+    "@hono/zod-validator": "^0.9.1",
     "ai": "^6.0.351",
     "compromise": "^14.21.0",
     "crypto-js": "^4.2.0",
