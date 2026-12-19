@@ -24,7 +24,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return send(503, { error: 'Database is not configured' })
   }
   try {
-    const { runAllRegulationChecks } = await import('../src/regulation/service')
+    const { runAllRegulationChecks } = await import('./regulation/service')
     const { sourcesChecked, changesCreated, errors } = await runAllRegulationChecks()
     const success = sourcesChecked > 0 && errors.length === 0
     const result = { success, sourcesChecked, changesCreated, failedSources: errors.length }
