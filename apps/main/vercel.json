@@ -26,7 +26,7 @@
   "crons": [
     {
       "path": "/api/cron/regulation-check",
-      "schedule": "30 */6 * * *"
+      "schedule": "30 6 * * *"
     }
   ]
 }
