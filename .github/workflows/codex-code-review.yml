@@ -91,20 +91,19 @@ jobs:
 
           Please provide a comprehensive code review with specific, actionable feedback. Format your response in Markdown."
 
-          # Call OpenAI API using GPT-5.1-codex-max (Codex)
+          # Call OpenAI API using GPT-5.4 mini (Codex)
           REVIEW_RESPONSE=$(curl -s https://api.openai.com/v1/chat/completions \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer $OPENAI_API_KEY" \
             -d "$(jq -n \
               --arg prompt "$REVIEW_PROMPT" \
               '{
-                model: "gpt-5.1-codex-max",
+                model: "gpt-5.4-mini",
                 messages: [
                   {role: "system", content: "You are an expert code reviewer providing constructive feedback on pull requests."},
                   {role: "user", content: $prompt}
                 ],
-                temperature: 0.3,
-                max_tokens: 4096
+                max_completion_tokens: 4096
               }')" | jq -r '.choices[0].message.content // "Error: Failed to get response from OpenAI API"')
 
           if [ -z "$REVIEW_RESPONSE" ] || [ "$REVIEW_RESPONSE" = "Error: Failed to get response from OpenAI API" ]; then
@@ -113,7 +112,7 @@ jobs:
           fi
 
           # Post comment to PR
-          COMMENT_BODY="## 🤖 Codex (GPT-5.1-codex-max) Code Review
+          COMMENT_BODY="## 🤖 Codex (GPT-5.4 mini) Code Review
 
           $REVIEW_RESPONSE"
 
@@ -167,9 +166,10 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            github.rest.issues.createComment({
+            await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '⚠️ Code Review encountered an error. Both Codex (GPT-5.1-codex-max) and Claude reviews failed. Please check the [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.'
+              body: '⚠️ Code Review encountered an error. Both Codex (GPT-5.4 mini) and Claude reviews failed. Please check the [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.'
             })
+            core.setFailed('No review completed')
