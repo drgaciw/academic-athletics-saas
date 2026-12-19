@@ -7,13 +7,13 @@ describe('Admin app Next.js security headers', () => {
   });
 
   it('disables X-Powered-By header', () => {
-    const config = require('../next.config.js');
+    const config = jest.requireActual('../next.config.js');
     expect(config.poweredByHeader).toBe(false);
   });
 
   it('applies security headers and dev-compatible CSP in development', async () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = 'development';
-    const config = require('../next.config.js');
+    const config = jest.requireActual('../next.config.js');
     expect(typeof config.headers).toBe('function');
 
     const rules = await config.headers();
@@ -42,7 +42,7 @@ describe('Admin app Next.js security headers', () => {
 
   it('applies HSTS and strict production CSP in production', async () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
-    const config = require('../next.config.js');
+    const config = jest.requireActual('../next.config.js');
     const rules = await config.headers();
     const catchAll = rules.find((r: { source: string }) => r.source === '/(.*)');
     expect(catchAll).toBeDefined();
