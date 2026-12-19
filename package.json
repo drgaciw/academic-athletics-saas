@@ -39,12 +39,12 @@
     "postinstall": "pnpm run db:generate"
   },
   "devDependencies": {
-    "@playwright/test": "^1.55.1",
-    "@types/node": "^22.8.6",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "husky": "^9.1.7",
     "lint-staged": "^16.2.7",
-    "prettier": "^3.7.4",
-    "turbo": "^2.7.1",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
     "typescript": "^5.9.3"
   },
   "lint-staged": {
@@ -65,7 +65,7 @@
   "pnpm": {
     "overrides": {
       "ai": "^6.0.351",
-      "@clerk/shared": "^4.15.0"
+      "@clerk/shared": "^4.55.0"
     }
   },
   "repository": {
