@@ -148,7 +148,7 @@ describe('Middleware security hardening', () => {
 
       (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
       jest.isolateModules(() => {
-        require('../rateLimit');
+        jest.requireActual('../rateLimit');
       });
 
       expect(setIntervalSpy).toHaveBeenCalled();
