@@ -4,7 +4,7 @@
   "installCommand": "pnpm install",
   "outputDirectory": "apps/main/.next",
   "framework": "nextjs",
-  "ignoreCommand": "git diff --quiet HEAD^ HEAD ./apps/main",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- apps/main packages pnpm-lock.yaml package.json pnpm-workspace.yaml turbo.json vercel.json",
   "headers": [
     {
       "source": "/api/(.*)",
