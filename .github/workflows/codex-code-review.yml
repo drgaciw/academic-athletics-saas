@@ -162,7 +162,7 @@ jobs:
           claude_args: '--allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"'
 
       - name: Report failure
-        if: steps.codex-review.outcome == 'failure' && steps.claude-review.outcome != 'success'
+        if: steps.codex-review.outcome == 'failure' && (steps.claude-review.outcome != 'success' || steps.claude-review.outputs.conclusion != 'success')
         uses: actions/github-script@v9
         with:
           script: |
@@ -170,6 +170,6 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '⚠️ Code Review encountered an error. Both Codex (GPT-5.4 mini) and Claude reviews failed. Please check the [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.'
+              body: '⚠️ Code Review encountered an error. Neither Codex (GPT-5.4 mini) nor Claude completed a review. Please check the [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.'
             })
             core.setFailed('No review completed')
