@@ -53,6 +53,7 @@ describe('rateLimitMiddleware', () => {
   const originalVercel = process.env.VERCEL;
 
   afterEach(() => {
+    jest.restoreAllMocks();
     if (originalVercel === undefined) {
       delete process.env.VERCEL;
     } else {
@@ -61,6 +62,8 @@ describe('rateLimitMiddleware', () => {
   });
 
   it('forwards options.message, uses RATE_LIMIT_EXCEEDED error code, and clamps Retry-After >= 1', async () => {
+    // Both requests must land in the same window even on a busy CI runner.
+    jest.spyOn(Date, 'now').mockReturnValue(10_000);
     const store = new MemoryRateLimitStore(10);
     const app = new Hono();
     app.use(
