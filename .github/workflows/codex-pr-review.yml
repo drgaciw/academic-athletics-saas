@@ -35,7 +35,7 @@ jobs:
         uses: openai/codex-action@v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          model: gpt-5.2-codex
+          model: gpt-5.4-mini
           prompt: |
             Review this pull request for:
             1. Code quality and best practices
