@@ -22,6 +22,17 @@ export type {
   TestCaseResult,
   DeepEqualityResult,
   Difference,
+  JevQuestionType,
+  JevNoulQuestion,
+  JevChoiceQuestion,
+  JevScoreQuestion,
+  JevQuestion,
+  JevRubric,
+  JevWireQuestion,
+  JevPayload,
+  JevDecisionAction,
+  JevQuestionEvaluation,
+  JevScorerConfig,
 } from './types';
 
 // Exact Match Scorer
@@ -35,6 +46,17 @@ export {
 
 // LLM Judge Scorer
 export { LLMJudgeScorer, llmJudge, CommonRubrics } from './llm-judge';
+
+// Jev Scorer & DoD Rubrics
+export {
+  JevScorer,
+  jevScore,
+  buildJevPayload,
+  normalizeJevResponse,
+  JevDoDRubrics,
+  ALL_JEV_DOD_RUBRICS,
+  getJevDoDRubricById,
+} from './jev-scorer';
 
 // Precision/Recall/F1 Scorer
 export {

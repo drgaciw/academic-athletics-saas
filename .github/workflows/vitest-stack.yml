@@ -83,13 +83,13 @@ jobs:
       - name: 'Phase 1: Commit Layer 1'
         run: |
           git add vitest.workspace.ts pnpm-lock.yaml ai-service-test-imp-plan.md
-          git commit -m "Layer 1: Setup Vitest infrastructure and dependencies
+          git commit \
+            -m "Layer 1: Setup Vitest infrastructure and dependencies" \
+            -m "- Add vitest.workspace.ts for monorepo configuration
+          - Update pnpm-lock.yaml with Vitest dependencies
+          - Add test implementation plan documentation
 
-- Add vitest.workspace.ts for monorepo configuration
-- Update pnpm-lock.yaml with Vitest dependencies
-- Add test implementation plan documentation
-
-This is the base layer that other layers depend on."
+          This is the base layer that other layers depend on."
           echo "✓ Layer 1 committed"
 
       - name: 'Phase 1: Push Layer 1'
@@ -123,22 +123,22 @@ This is the base layer that other layers depend on."
       - name: 'Phase 2: Commit Layer 2'
         run: |
           git add services/
-          git commit -m "Layer 2: Migrate all services from Jest to Vitest configuration
+          git commit \
+            -m "Layer 2: Migrate all services from Jest to Vitest configuration" \
+            -m "- Remove jest.config.js from all services
+          - Add vitest.config.ts to all services
+          - Update package.json scripts and dependencies
 
-- Remove jest.config.js from all services
-- Add vitest.config.ts to all services
-- Update package.json scripts and dependencies
+          Services migrated:
+          - services/advising/
+          - services/ai/
+          - services/compliance/
+          - services/integration/
+          - services/monitoring/
+          - services/support/
+          - services/user/
 
-Services migrated:
-- services/advising/
-- services/ai/
-- services/compliance/
-- services/integration/
-- services/monitoring/
-- services/support/
-- services/user/
-
-This layer handles framework configuration migration."
+          This layer handles framework configuration migration."
           echo "✓ Layer 2 committed"
 
       - name: 'Phase 2: Push Layer 2'
@@ -162,21 +162,21 @@ This layer handles framework configuration migration."
       - name: 'Phase 3: Commit Layer 3'
         run: |
           git add services/
-          git commit -m "Layer 3: Add comprehensive Vitest test coverage
+          git commit \
+            -m "Layer 3: Add comprehensive Vitest test coverage" \
+            -m "- Add test files for all services
+          - Include test utilities and helpers
+          - Update existing tests with Vitest APIs
 
-- Add test files for all services
-- Include test utilities and helpers
-- Update existing tests with Vitest APIs
+          Test coverage includes:
+          - advising: conflictDetector, timeUtils tests
+          - ai: advisingAgent, chatService, complianceAgent, embeddingService, predictiveAnalytics, ragPipeline tests
+          - integration: lmsConnector, sisConnector tests
+          - monitoring: alertEngine, thresholds tests
+          - support: tutoringService tests
+          - user: Updated service tests
 
-Test coverage includes:
-- advising: conflictDetector, timeUtils tests
-- ai: advisingAgent, chatService, complianceAgent, embeddingService, predictiveAnalytics, ragPipeline tests
-- integration: lmsConnector, sisConnector tests
-- monitoring: alertEngine, thresholds tests
-- support: tutoringService tests
-- user: Updated service tests
-
-This layer completes the Vitest migration with comprehensive test coverage."
+          This layer completes the Vitest migration with comprehensive test coverage."
           echo "✓ Layer 3 committed"
 
       - name: 'Phase 3: Push Layer 3'
@@ -216,6 +216,7 @@ This layer completes the Vitest migration with comprehensive test coverage."
 
       # ===== PHASE 5: Create PRs =====
       - name: 'Phase 5: Create PR #14 (Layer 1)'
+        id: pr14
         if: ${{ github.event.inputs.create_prs == 'true' }}
         uses: actions/github-script@v7
         with:
@@ -233,28 +234,29 @@ This layer completes the Vitest migration with comprehensive test coverage."
               base: base,
               body: `# Layer 1: Vitest Infrastructure Setup
 
-**Depends on:** None (base layer)
-**Stack Position:** 1 of 3
-
-## Changes
-- Add \\`vitest.workspace.ts\\` for monorepo configuration
-- Update \\`pnpm-lock.yaml\\` with Vitest dependencies
-- Add test implementation plan documentation
-
-## Purpose
-This is the foundation layer that establishes the Vitest testing framework infrastructure. It includes:
-- Monorepo configuration for running tests across all services
-- Updated dependency lock file with all necessary Vitest packages
-- Comprehensive documentation of the test implementation plan
-
-## Next Steps
-Once merged, Layer 2 (Service Migrations) can be merged.
-
-## Notes
-- Minimal changes for foundational setup
-- Enables all services to use Vitest
-- Can merge independently
-`,
+            
+            **Depends on:** None (base layer)
+            **Stack Position:** 1 of 3
+            
+            ## Changes
+            - Add \\`vitest.workspace.ts\\` for monorepo configuration
+            - Update \\`pnpm-lock.yaml\\` with Vitest dependencies
+            - Add test implementation plan documentation
+            
+            ## Purpose
+            This is the foundation layer that establishes the Vitest testing framework infrastructure. It includes:
+            - Monorepo configuration for running tests across all services
+            - Updated dependency lock file with all necessary Vitest packages
+            - Comprehensive documentation of the test implementation plan
+            
+            ## Next Steps
+            Once merged, Layer 2 (Service Migrations) can be merged.
+            
+            ## Notes
+            - Minimal changes for foundational setup
+            - Enables all services to use Vitest
+            - Can merge independently
+            `,
               draft: false,
               labels: ['enhancement', 'testing', 'stack:layer-1']
             });
@@ -265,6 +267,7 @@ Once merged, Layer 2 (Service Migrations) can be merged.
             core.setOutput('pr14_url', response.data.html_url);
 
       - name: 'Phase 5: Create PR #15 (Layer 2)'
+        id: pr15
         if: ${{ github.event.inputs.create_prs == 'true' }}
         uses: actions/github-script@v7
         with:
@@ -282,37 +285,38 @@ Once merged, Layer 2 (Service Migrations) can be merged.
               base: base,
               body: `# Layer 2: Service Test Framework Migrations
 
-**Depends on:** #\\${{ steps.pr14.outputs.pr14_number }} (Layer 1)
-**Stack Position:** 2 of 3
-
-## Changes
-- Remove \\`jest.config.js\\` from all services
-- Add \\`vitest.config.ts\\` to all services
-- Update \\`package.json\\` scripts and dependencies
-
-## Services Updated
-- services/advising/
-- services/ai/
-- services/compliance/
-- services/integration/
-- services/monitoring/
-- services/support/
-- services/user/
-
-## Purpose
-This layer migrates the test framework configuration from Jest to Vitest across all services in the monorepo. It includes:
-- Service-specific Vitest configurations
-- Updated package.json with Vitest scripts
-- Removal of legacy Jest configuration files
-
-## Next Steps
-Once merged, Layer 3 (Test Coverage) can be merged.
-
-## Notes
-- Framework migration only (no test content changes)
-- Each service is self-contained
-- Tests not yet migrated to new framework
-`,
+            
+            **Depends on:** #\\${{ steps.pr14.outputs.pr14_number }} (Layer 1)
+            **Stack Position:** 2 of 3
+            
+            ## Changes
+            - Remove \\`jest.config.js\\` from all services
+            - Add \\`vitest.config.ts\\` to all services
+            - Update \\`package.json\\` scripts and dependencies
+            
+            ## Services Updated
+            - services/advising/
+            - services/ai/
+            - services/compliance/
+            - services/integration/
+            - services/monitoring/
+            - services/support/
+            - services/user/
+            
+            ## Purpose
+            This layer migrates the test framework configuration from Jest to Vitest across all services in the monorepo. It includes:
+            - Service-specific Vitest configurations
+            - Updated package.json with Vitest scripts
+            - Removal of legacy Jest configuration files
+            
+            ## Next Steps
+            Once merged, Layer 3 (Test Coverage) can be merged.
+            
+            ## Notes
+            - Framework migration only (no test content changes)
+            - Each service is self-contained
+            - Tests not yet migrated to new framework
+            `,
               draft: false,
               labels: ['enhancement', 'testing', 'stack:layer-2']
             });
@@ -323,6 +327,7 @@ Once merged, Layer 3 (Test Coverage) can be merged.
             core.setOutput('pr15_url', response.data.html_url);
 
       - name: 'Phase 5: Create PR #16 (Layer 3)'
+        id: pr16
         if: ${{ github.event.inputs.create_prs == 'true' }}
         uses: actions/github-script@v7
         with:
@@ -340,40 +345,41 @@ Once merged, Layer 3 (Test Coverage) can be merged.
               base: base,
               body: `# Layer 3: Comprehensive Test Coverage
 
-**Depends on:** Previous PR (Layer 2)
-**Stack Position:** 3 of 3
-
-## Changes
-- Add comprehensive test files for all AI services
-- Add test utilities and helpers (mockData, testHelpers)
-- Update existing test files with Vitest APIs
-
-## Test Coverage by Service
-- **advising**: conflictDetector.test.ts, timeUtils.test.ts
-- **ai**: advisingAgent, chatService, complianceAgent, embeddingService, predictiveAnalytics, ragPipeline tests
-- **integration**: lmsConnector.test.ts, sisConnector.test.ts
-- **monitoring**: alertEngine.test.ts, thresholds.test.ts
-- **support**: tutoringService.test.ts
-- **user**: Updated clerkSyncService, profileService, rbacService tests
-
-## Purpose
-This layer adds comprehensive test coverage for all AI services, completing the migration to Vitest. It includes:
-- ~5,000 lines of test code
-- Complete test suites for all service functionality
-- Test utilities and helper functions
-
-## Statistics
-- 21+ test files added/modified
-- ~5,000 lines of test code
-- Comprehensive coverage of AI service functionality
-
-## Next Steps
-Once merged, the Vitest migration is complete and tests can be run with \\`pnpm test\\`.
-
-## Notes
-- All tests use Vitest framework and APIs
-- Tests can be run with \\`pnpm test\\` after merging all layers
-`,
+            
+            **Depends on:** Previous PR (Layer 2)
+            **Stack Position:** 3 of 3
+            
+            ## Changes
+            - Add comprehensive test files for all AI services
+            - Add test utilities and helpers (mockData, testHelpers)
+            - Update existing test files with Vitest APIs
+            
+            ## Test Coverage by Service
+            - **advising**: conflictDetector.test.ts, timeUtils.test.ts
+            - **ai**: advisingAgent, chatService, complianceAgent, embeddingService, predictiveAnalytics, ragPipeline tests
+            - **integration**: lmsConnector.test.ts, sisConnector.test.ts
+            - **monitoring**: alertEngine.test.ts, thresholds.test.ts
+            - **support**: tutoringService.test.ts
+            - **user**: Updated clerkSyncService, profileService, rbacService tests
+            
+            ## Purpose
+            This layer adds comprehensive test coverage for all AI services, completing the migration to Vitest. It includes:
+            - ~5,000 lines of test code
+            - Complete test suites for all service functionality
+            - Test utilities and helper functions
+            
+            ## Statistics
+            - 21+ test files added/modified
+            - ~5,000 lines of test code
+            - Comprehensive coverage of AI service functionality
+            
+            ## Next Steps
+            Once merged, the Vitest migration is complete and tests can be run with \\`pnpm test\\`.
+            
+            ## Notes
+            - All tests use Vitest framework and APIs
+            - Tests can be run with \\`pnpm test\\` after merging all layers
+            `,
               draft: false,
               labels: ['enhancement', 'testing', 'stack:layer-3']
             });
@@ -417,30 +423,31 @@ Once merged, the Vitest migration is complete and tests can be run with \\`pnpm 
           echo ""
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
+          cat > SUMMARY.md <<'EOF'
+          # Vitest Stack Creation Summary
+
+          ## Status: Complete
+
+          ### Branches Created
+          - vitest-infrastructure-setup (Layer 1)
+          - vitest-service-migrations (Layer 2)
+          - vitest-test-coverage (Layer 3)
+
+          ### PRs Created
+          - PR #14: Layer 1 Infrastructure
+          - PR #15: Layer 2 Service Migrations
+          - PR #16: Layer 3 Test Coverage
+
+          ### Next Actions
+          1. Review PRs on GitHub
+          2. Configure Graphite stack
+          3. Request reviews
+          4. Merge in order
+          EOF
+
       - name: 'Phase 6: Upload Summary'
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: vitest-stack-summary
-          path: |
-            - name: SUMMARY.md
-              content: |
-                # Vitest Stack Creation Summary
-                
-                ## Status: ✓ COMPLETE
-                
-                ### Branches Created
-                - vitest-infrastructure-setup (Layer 1)
-                - vitest-service-migrations (Layer 2)
-                - vitest-test-coverage (Layer 3)
-                
-                ### PRs Created
-                - PR #14: Layer 1 Infrastructure
-                - PR #15: Layer 2 Service Migrations
-                - PR #16: Layer 3 Test Coverage
-                
-                ### Next Actions
-                1. Review PRs on GitHub
-                2. Configure Graphite stack
-                3. Request reviews
-                4. Merge in order
+          path: SUMMARY.md
