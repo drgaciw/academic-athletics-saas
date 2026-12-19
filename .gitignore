@@ -13,6 +13,8 @@ coverage/
 .nyc_output/
 playwright-report/
 test-results/
+blob-report/
+playwright/.cache/
 
 # ================================
 # Next.js
@@ -46,17 +48,23 @@ dist/
 worktrees/
 
 # ================================
-# Prisma
+# Local Agent & Tool Configs
 # ================================
-prisma/migrations
+.agents/
+.codex/
+.cursor/
+.kilo/
 
 # ================================
 # Environment Variables
 # ================================
-.env*.local
 .env
-.env.backup
-.env.*.backup
+.env.*
+.env*.local
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.template
 
 # ================================
 # Logs & Debug Files
@@ -109,8 +117,7 @@ Thumbs.db
 .parcel-cache/
 .vite/
 .eslintcache
-.tsbuildinfo
-tsconfig.tsbuildinfo
+*.tsbuildinfo
 
 # ================================
 # Python (for AI/ML services)
