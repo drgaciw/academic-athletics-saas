@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "",
+  "buildCommand": "",
+  "rewrites": [
+    {
+      "source": "/docs/api/health",
+      "destination": "/api/guide?health=1"
+    },
+    {
+      "source": "/docs",
+      "destination": "/api/guide"
+    },
+    {
+      "source": "/",
+      "destination": "/api/guide"
+    }
+  ]
+}
