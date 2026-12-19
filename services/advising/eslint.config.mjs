@@ -8,7 +8,7 @@ export default tseslint.config(
     files: ['jest.config.js'],
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
-  }
+  },
   {
     ignores: ['dist/**', 'node_modules/**'],
   },
