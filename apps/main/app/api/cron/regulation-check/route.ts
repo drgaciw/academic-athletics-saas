@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const complianceBase = getServiceUrl('compliance');
+  const complianceBase = nonEmpty(process.env.REGULATION_SERVICE_URL) ?? getServiceUrl('compliance');
   const regulationSecret =
     nonEmpty(process.env.REGULATION_CRON_SECRET) ?? cronSecret;
 
@@ -40,8 +40,9 @@ export async function GET(request: Request) {
         'X-Regulation-Cron-Secret': regulationSecret,
         'Content-Type': 'application/json',
       },
+      redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(55000),
     });
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === 'TimeoutError';

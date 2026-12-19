@@ -16,6 +16,7 @@ export default function ForbiddenPage() {
         >
           Back to Sign In
         </Link>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Leave the portal basePath for the main application. */}
         <a
           href="/"
           className="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"

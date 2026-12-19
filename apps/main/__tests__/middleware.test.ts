@@ -36,6 +36,8 @@ describe('Middleware', () => {
       '/api/health',
       '/api/user/sync-clerk',
       '/api/cron/regulation-check',
+      '/docs',
+      '/docs/api/health',
       '/student/sign-in(.*)',
       '/student/sign-up(.*)',
       '/student/forbidden',
@@ -49,6 +51,8 @@ describe('Middleware', () => {
   })
 
   it.each([
+    '/docs',
+    '/docs/api/health',
     '/student/sign-in',
     '/student/sign-in/factor-one',
     '/student/sign-up',

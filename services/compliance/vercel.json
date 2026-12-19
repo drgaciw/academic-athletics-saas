@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+  "buildCommand": "node build-regulation.mjs",
+  "functions": {
+    "api/regulation.mjs": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/internal/cron/regulation-check",
+      "destination": "/api/regulation"
+    }
+  ],
+  "outputDirectory": "public"
+}

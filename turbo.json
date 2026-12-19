@@ -3,6 +3,9 @@
   "globalDependencies": ["**/.env.*local"],
   "globalEnv": [
     "NODE_ENV",
+    "STUDENT_PORTAL_URL",
+    "ADMIN_PORTAL_URL",
+    "DOCS_APP_URL",
     "TURBO_REMOTE_ONLY",
     "DATABASE_URL",
     "CLERK_SECRET_KEY",

@@ -12,6 +12,8 @@ const isPublicRoute = createRouteMatcher([
   '/api/user/sync-clerk',
   '/api/cron/regulation-check',
   // Multi-zone public routes forwarded to apps/student and apps/admin
+  '/docs',
+  '/docs/api/health',
   '/student/sign-in(.*)',
   '/student/sign-up(.*)',
   '/student/forbidden',
