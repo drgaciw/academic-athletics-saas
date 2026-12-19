@@ -129,8 +129,9 @@ class RateLimiterStore {
  */
 const globalStore = new RateLimiterStore();
 
-// Cleanup old buckets every hour
-setInterval(() => globalStore.cleanup(), 3600000);
+// Cleanup old buckets every hour (unref so Node/Jest processes can exit cleanly)
+const cleanupInterval = setInterval(() => globalStore.cleanup(), 3600000);
+cleanupInterval.unref?.();
 
 /**
  * Rate limiter class

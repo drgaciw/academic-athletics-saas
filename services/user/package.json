@@ -17,16 +17,16 @@
     "@aah/auth": "workspace:*",
     "@aah/config": "workspace:*",
     "@aah/database": "workspace:*",
-    "@clerk/backend": "^3.4.13",
-    "hono": "^4.7.11",
-    "zod": "^4.4.3"
+    "@clerk/backend": "^3.41.0",
+    "hono": "^4.13.27",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
-    "@types/node": "^22.8.6",
-    "jest": "^30.4.1",
+    "@types/node": "^22.20.8",
+    "jest": "^30.5.2",
     "tsup": "^8.3.5",
-    "tsx": "^4.19.1",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
   "engines": {

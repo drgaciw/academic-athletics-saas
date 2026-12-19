@@ -16,17 +16,17 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@clerk/backend": "^3.4.13",
-    "@clerk/nextjs": "^7.4.1",
-    "hono": "^4.7.11"
+    "@clerk/backend": "^3.41.0",
+    "@clerk/nextjs": "^7.15.3",
+    "hono": "^4.13.27"
   },
   "devDependencies": {
-    "@types/node": "^22.8.6",
+    "@types/node": "^22.20.8",
     "husky": "^9.1.7",
     "lint-staged": "^16.2.7",
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
-    "hono": "^4.7.11"
+    "hono": "^4.13.27"
   }
 }
