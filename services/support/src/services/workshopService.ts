@@ -6,61 +6,125 @@ import {
   WorkshopRegistrationInput,
 } from '../types'
 import { AppError } from '../middleware/errorHandler'
+import { resolveStudentUserId } from './studentResolver'
+
+type PrismaWorkshopRow = {
+  id: string
+  title: string
+  description: string
+  category: string
+  instructor: string
+  scheduledAt: Date
+  duration: number
+  location: string | null
+  capacity: number
+  enrolled: number
+  createdAt: Date
+  updatedAt: Date
+}
+
+type PrismaRegistrationRow = {
+  id: string
+  studentId: string
+  workshopId: string
+  status: string
+  registeredAt: Date
+  updatedAt: Date
+  workshop?: PrismaWorkshopRow | null
+}
+
+function mapWorkshop(row: PrismaWorkshopRow): Workshop {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    scheduledAt: row.scheduledAt,
+    duration: row.duration,
+    location: row.location ?? 'TBD',
+    capacity: row.capacity,
+    registered: row.enrolled,
+    available: Math.max(0, row.capacity - row.enrolled),
+    instructor: row.instructor,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapRegistration(row: PrismaRegistrationRow): WorkshopRegistration {
+  return {
+    id: row.id,
+    studentId: row.studentId,
+    workshopId: row.workshopId,
+    status: row.status as WorkshopRegistration['status'],
+    registeredAt: row.registeredAt,
+    updatedAt: row.updatedAt,
+    workshop: row.workshop ? mapWorkshop(row.workshop) : undefined,
+  }
+}
 
 export class WorkshopService implements IWorkshopService {
   async registerForWorkshop(data: WorkshopRegistrationInput): Promise<WorkshopRegistration> {
     try {
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: data.studentId },
+      const resolvedUserId = await resolveStudentUserId(data.studentId)
+
+      return await prisma.$transaction(async (tx) => {
+        const workshop = await tx.workshop.findUnique({
+          where: { id: data.workshopId },
+        })
+
+        if (!workshop || !workshop.isActive) {
+          throw new AppError(404, 'WORKSHOP_NOT_FOUND', 'Workshop not found')
+        }
+
+        const existing = await tx.workshopRegistration.findFirst({
+          where: {
+            workshopId: data.workshopId,
+            studentId: resolvedUserId,
+          },
+        })
+
+        if (existing && existing.status === 'REGISTERED') {
+          throw new AppError(
+            409,
+            'ALREADY_REGISTERED',
+            'Student is already registered for this workshop'
+          )
+        }
+
+        if (workshop.enrolled >= workshop.capacity) {
+          throw new AppError(
+            409,
+            'WORKSHOP_FULL',
+            'Workshop has reached maximum capacity'
+          )
+        }
+
+        await tx.workshop.update({
+          where: { id: workshop.id },
+          data: { enrolled: { increment: 1 } },
+        })
+
+        const registration = existing
+          ? await tx.workshopRegistration.update({
+              where: { id: existing.id },
+              data: {
+                status: 'REGISTERED',
+                registeredAt: new Date(),
+              },
+              include: { workshop: true },
+            })
+          : await tx.workshopRegistration.create({
+              data: {
+                studentId: resolvedUserId,
+                workshopId: data.workshopId,
+                status: 'REGISTERED',
+              },
+              include: { workshop: true },
+            })
+
+        return mapRegistration(registration)
       })
-
-      if (!student) {
-        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
-      }
-
-      // Mock workshop data - in production, fetch from database
-      const workshop = await this.getWorkshopById(data.workshopId)
-
-      if (!workshop) {
-        throw new AppError(404, 'WORKSHOP_NOT_FOUND', 'Workshop not found')
-      }
-
-      // Check if workshop is full
-      if (workshop.available <= 0) {
-        throw new AppError(
-          409,
-          'WORKSHOP_FULL',
-          'Workshop has reached maximum capacity'
-        )
-      }
-
-      // Check if student is already registered
-      const existingRegistrations = await this.getStudentRegistrations(data.studentId)
-      const alreadyRegistered = existingRegistrations.some(
-        (reg) => reg.workshopId === data.workshopId && reg.status === 'REGISTERED'
-      )
-
-      if (alreadyRegistered) {
-        throw new AppError(
-          409,
-          'ALREADY_REGISTERED',
-          'Student is already registered for this workshop'
-        )
-      }
-
-      // Create registration
-      const registration: WorkshopRegistration = {
-        id: crypto.randomUUID(),
-        studentId: data.studentId,
-        workshopId: data.workshopId,
-        status: 'REGISTERED',
-        registeredAt: new Date(),
-        updatedAt: new Date(),
-        workshop: workshop,
-      }
-
-      return registration
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -75,18 +139,57 @@ export class WorkshopService implements IWorkshopService {
     studentId: string
   ): Promise<WorkshopRegistration> {
     try {
-      // Mock implementation - verify ownership and cancel
-      const registration: WorkshopRegistration = {
-        id: registrationId,
-        studentId: studentId,
-        workshopId: 'workshop-001',
-        status: 'CANCELLED',
-        registeredAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), // 7 days ago
-        updatedAt: new Date(),
-      }
+      const resolvedUserId = await resolveStudentUserId(studentId)
 
-      return registration
+      return await prisma.$transaction(async (tx) => {
+        const existing = await tx.workshopRegistration.findUnique({
+          where: { id: registrationId },
+          include: { workshop: true },
+        })
+
+        if (!existing) {
+          throw new AppError(
+            404,
+            'REGISTRATION_NOT_FOUND',
+            'Workshop registration not found'
+          )
+        }
+
+        if (existing.studentId !== resolvedUserId) {
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'You can only cancel your own workshop registration'
+          )
+        }
+
+        if (existing.status === 'CANCELLED') {
+          throw new AppError(
+            409,
+            'ALREADY_CANCELLED',
+            'Workshop registration is already cancelled'
+          )
+        }
+
+        if (existing.workshop.enrolled > 0) {
+          await tx.workshop.update({
+            where: { id: existing.workshopId },
+            data: { enrolled: { decrement: 1 } },
+          })
+        }
+
+        const updated = await tx.workshopRegistration.update({
+          where: { id: registrationId },
+          data: { status: 'CANCELLED' },
+          include: { workshop: true },
+        })
+
+        return mapRegistration(updated)
+      })
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error cancelling workshop registration:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to cancel workshop registration')
     }
@@ -94,72 +197,15 @@ export class WorkshopService implements IWorkshopService {
 
   async getAvailableWorkshops(): Promise<Workshop[]> {
     try {
-      // Mock implementation - return upcoming workshops
-      const now = new Date()
-      const workshops: Workshop[] = [
-        {
-          id: 'workshop-001',
-          title: 'Time Management for Student Athletes',
-          description: 'Learn effective strategies to balance academics and athletics',
-          category: 'Academic Success',
-          scheduledAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000), // 7 days from now
-          duration: 90,
-          location: 'Athletic Center - Room 202',
-          capacity: 30,
-          registered: 18,
-          available: 12,
-          instructor: 'Dr. Sarah Martinez',
-          createdAt: new Date(),
-          updatedAt: new Date(),
+      const rows = await prisma.workshop.findMany({
+        where: {
+          isActive: true,
+          scheduledAt: { gte: new Date() },
         },
-        {
-          id: 'workshop-002',
-          title: 'Financial Literacy for Athletes',
-          description: 'Understanding budgeting, credit, and financial planning',
-          category: 'Life Skills',
-          scheduledAt: new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000), // 10 days from now
-          duration: 120,
-          location: 'Student Union - Conference Room A',
-          capacity: 25,
-          registered: 15,
-          available: 10,
-          instructor: 'John Davis, CPA',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          id: 'workshop-003',
-          title: 'Resume Building and Interview Skills',
-          description: 'Prepare for your career beyond athletics',
-          category: 'Career Development',
-          scheduledAt: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000), // 14 days from now
-          duration: 120,
-          location: 'Career Services Center',
-          capacity: 20,
-          registered: 8,
-          available: 12,
-          instructor: 'Lisa Chen, Career Counselor',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          id: 'workshop-004',
-          title: 'Stress Management and Mental Wellness',
-          description: 'Techniques for managing stress and maintaining mental health',
-          category: 'Wellness',
-          scheduledAt: new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000), // 5 days from now
-          duration: 60,
-          location: 'Wellness Center',
-          capacity: 15,
-          registered: 12,
-          available: 3,
-          instructor: 'Dr. Michael Thompson',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]
+        orderBy: { scheduledAt: 'asc' },
+      })
 
-      return workshops.filter((w) => w.available > 0)
+      return rows.map(mapWorkshop)
     } catch (error) {
       console.error('Error getting available workshops:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to retrieve available workshops')
@@ -168,28 +214,15 @@ export class WorkshopService implements IWorkshopService {
 
   async getStudentRegistrations(studentId: string): Promise<WorkshopRegistration[]> {
     try {
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: studentId },
+      const resolvedUserId = await resolveStudentUserId(studentId)
+
+      const rows = await prisma.workshopRegistration.findMany({
+        where: { studentId: resolvedUserId },
+        include: { workshop: true },
+        orderBy: { registeredAt: 'desc' },
       })
 
-      if (!student) {
-        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
-      }
-
-      // Mock implementation
-      const registrations: WorkshopRegistration[] = [
-        {
-          id: crypto.randomUUID(),
-          studentId: studentId,
-          workshopId: 'workshop-001',
-          status: 'REGISTERED',
-          registeredAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]
-
-      return registrations
+      return rows.map(mapRegistration)
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -197,11 +230,6 @@ export class WorkshopService implements IWorkshopService {
       console.error('Error getting student registrations:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to retrieve student registrations')
     }
-  }
-
-  private async getWorkshopById(workshopId: string): Promise<Workshop | null> {
-    const workshops = await this.getAvailableWorkshops()
-    return workshops.find((w) => w.id === workshopId) || null
   }
 }
 

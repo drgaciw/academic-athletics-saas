@@ -7,13 +7,63 @@ import {
 } from '../types'
 import { AppError } from '../middleware/errorHandler'
 import { availabilityEngine } from './availabilityEngine'
+import { resolveStudentProfile } from './studentResolver'
+
+type CalendarEventRow = {
+  id: string
+  userId: string
+  title: string
+  description: string | null
+  eventType: string
+  startTime: Date
+  endTime: Date
+  metadata: unknown
+  createdAt: Date
+  updatedAt: Date
+}
+
+function mapCalendarEventToSession(event: CalendarEventRow): MentoringSession {
+  const meta = (event.metadata ?? {}) as Record<string, unknown>
+  const duration = Math.max(
+    1,
+    Math.round((new Date(event.endTime).getTime() - new Date(event.startTime).getTime()) / 60_000)
+  )
+
+  return {
+    id: event.id,
+    mentorId: typeof meta.mentorId === 'string' ? meta.mentorId : '',
+    menteeId: typeof meta.menteeId === 'string' ? meta.menteeId : event.userId,
+    scheduledAt: event.startTime,
+    duration,
+    status: (typeof meta.status === 'string'
+      ? meta.status
+      : 'SCHEDULED') as MentoringSession['status'],
+    topic:
+      typeof meta.topic === 'string'
+        ? meta.topic
+        : event.title.replace(/^Mentoring:\s*/i, ''),
+    notes:
+      typeof meta.notes === 'string'
+        ? meta.notes
+        : event.description ?? undefined,
+    feedback: typeof meta.feedback === 'string' ? meta.feedback : undefined,
+    createdAt: event.createdAt,
+    updatedAt: event.updatedAt,
+  }
+}
+
+function formatUserName(user: { firstName: string | null; lastName: string | null; email: string }): string {
+  const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim()
+  return fullName || user.email
+}
 
 export class MentoringService implements IMentoringService {
   async getMentorMatches(studentId: string): Promise<MentorMatch[]> {
     try {
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: studentId },
+      const student = await prisma.studentProfile.findFirst({
+        where: {
+          OR: [{ id: studentId }, { studentId }, { userId: studentId }],
+        },
         include: {
           user: true,
         },
@@ -23,58 +73,76 @@ export class MentoringService implements IMentoringService {
         throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
       }
 
-      // Mock implementation - in production, this would use a matching algorithm
-      // based on sport, major, year, interests, etc.
-      const matches: MentorMatch[] = [
-        {
-          id: crypto.randomUUID(),
-          mentorId: 'mentor-001',
-          menteeId: studentId,
-          matchedAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), // 30 days ago
+      const rows = await prisma.mentorMatch.findMany({
+        where: {
+          menteeId: student.userId,
           status: 'ACTIVE',
-          compatibilityScore: 0.85,
-          commonInterests: ['Basketball', 'Business Administration', 'Leadership'],
-          mentorInfo: {
-            id: 'mentor-001',
-            name: 'Marcus Johnson',
-            sport: 'Basketball',
-            year: 'Senior',
-            major: 'Business Administration',
+        },
+        include: {
+          mentor: {
+            include: {
+              studentProfile: true,
+              coachProfile: true,
+            },
           },
-          menteeInfo: {
-            id: studentId,
-            name: 'Student Name',
-            sport: student.sport,
-            year: 'Sophomore',
-            major: 'Business',
+          mentee: {
+            include: {
+              studentProfile: true,
+            },
           },
         },
-        {
-          id: crypto.randomUUID(),
-          mentorId: 'mentor-002',
-          menteeId: studentId,
-          matchedAt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000), // 60 days ago
-          status: 'ACTIVE',
-          compatibilityScore: 0.78,
-          commonInterests: ['Athletics', 'Time Management', 'Academic Success'],
-          mentorInfo: {
-            id: 'mentor-002',
-            name: 'Emily Carter',
-            sport: 'Track & Field',
-            year: 'Junior',
-            major: 'Psychology',
-          },
-          menteeInfo: {
-            id: studentId,
-            name: 'Student Name',
-            sport: student.sport,
-            year: 'Sophomore',
-            major: 'Business',
-          },
-        },
-      ]
+        orderBy: { matchedAt: 'desc' },
+      })
 
-      return matches.filter((m) => m.status === 'ACTIVE')
+      return rows.map((row) => {
+        const mentorSport =
+          row.mentor.studentProfile?.sport ??
+          row.mentor.coachProfile?.sport ??
+          'Athletics'
+        const mentorMajor =
+          row.mentor.studentProfile?.major ??
+          row.mentor.coachProfile?.department ??
+          'Academic Support'
+        const mentorYear = row.mentor.coachProfile?.title ?? 'Peer Mentor'
+        const menteeMajor = student.major ?? 'Undeclared'
+
+        const { score } = this.calculateCompatibilityScore(
+          { sport: mentorSport, major: mentorMajor },
+          { sport: student.sport, major: menteeMajor },
+          row.focusAreas
+        )
+
+        return {
+          id: row.id,
+          mentorId: row.mentorId,
+          menteeId: row.menteeId,
+          matchedAt: row.matchedAt,
+          status: (row.status === 'ACTIVE'
+            ? 'ACTIVE'
+            : row.status === 'COMPLETED'
+              ? 'COMPLETED'
+              : 'INACTIVE') as MentorMatch['status'],
+          frequency: row.frequency ?? undefined,
+          compatibilityScore: score,
+          commonInterests: row.focusAreas ?? [],
+          mentorInfo: {
+            id: row.mentorId,
+            name: formatUserName(row.mentor),
+            email: row.mentor.email,
+            sport: mentorSport,
+            year: mentorYear,
+            major: mentorMajor,
+          },
+          menteeInfo: {
+            id: student.id,
+            name: formatUserName(row.mentee),
+            email: row.mentee.email,
+            sport: student.sport,
+            year: student.academicStanding ?? 'Student-Athlete',
+            major: menteeMajor,
+          },
+        }
+      })
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -87,9 +155,8 @@ export class MentoringService implements IMentoringService {
   async scheduleSession(data: ScheduleMentoringSessionInput): Promise<MentoringSession> {
     try {
       const scheduledAt = new Date(data.scheduledAt)
-      const endTime = new Date(scheduledAt.getTime() + data.duration * 60000)
+      const endTime = new Date(scheduledAt.getTime() + data.duration * 60_000)
 
-      // Validate time is in the future
       if (scheduledAt <= new Date()) {
         throw new AppError(
           400,
@@ -98,7 +165,11 @@ export class MentoringService implements IMentoringService {
         )
       }
 
-      // Check for conflicts for both mentor and mentee
+      const mentee = await resolveStudentProfile(data.menteeId)
+      if (!mentee) {
+        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
+      }
+
       const mentorConflict = await availabilityEngine.checkConflicts(
         data.mentorId,
         scheduledAt,
@@ -114,7 +185,7 @@ export class MentoringService implements IMentoringService {
       }
 
       const menteeConflict = await availabilityEngine.checkConflicts(
-        data.menteeId,
+        mentee.id,
         scheduledAt,
         endTime
       )
@@ -127,21 +198,27 @@ export class MentoringService implements IMentoringService {
         )
       }
 
-      // Create mentoring session
-      const session: MentoringSession = {
-        id: crypto.randomUUID(),
-        mentorId: data.mentorId,
-        menteeId: data.menteeId,
-        scheduledAt: scheduledAt,
-        duration: data.duration,
-        status: 'SCHEDULED',
-        topic: data.topic,
-        notes: data.notes,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      }
+      const created = await prisma.calendarEvent.create({
+        data: {
+          userId: mentee.userId,
+          title: data.topic ? `Mentoring: ${data.topic}` : 'Mentoring Session',
+          description: data.notes ?? null,
+          eventType: 'MEETING',
+          startTime: scheduledAt,
+          endTime,
+          metadata: {
+            kind: 'MENTORING_SESSION',
+            mentorId: data.mentorId,
+            menteeId: mentee.userId,
+            menteeProfileId: mentee.id,
+            status: 'SCHEDULED',
+            topic: data.topic ?? null,
+            notes: data.notes ?? null,
+          },
+        },
+      })
 
-      return session
+      return mapCalendarEventToSession(created)
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -153,20 +230,47 @@ export class MentoringService implements IMentoringService {
 
   async cancelSession(sessionId: string, userId: string): Promise<MentoringSession> {
     try {
-      // Mock implementation - verify user is mentor or mentee and cancel
-      const session: MentoringSession = {
-        id: sessionId,
-        mentorId: 'mentor-001',
-        menteeId: userId,
-        scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // tomorrow
-        duration: 60,
-        status: 'CANCELLED',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+      const profile = await resolveStudentProfile(userId)
+      const resolvedUserId = profile?.userId ?? userId
+
+      const existing = await prisma.calendarEvent.findUnique({
+        where: { id: sessionId },
+      })
+
+      if (!existing || existing.eventType !== 'MEETING') {
+        throw new AppError(404, 'SESSION_NOT_FOUND', 'Mentoring session not found')
       }
 
-      return session
+      const meta = (existing.metadata ?? {}) as Record<string, unknown>
+      const isAuthorized =
+        existing.userId === resolvedUserId ||
+        meta.mentorId === resolvedUserId ||
+        meta.menteeId === resolvedUserId ||
+        meta.menteeProfileId === userId
+
+      if (!isAuthorized) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'You can only cancel your own mentoring sessions'
+        )
+      }
+
+      const updated = await prisma.calendarEvent.update({
+        where: { id: sessionId },
+        data: {
+          metadata: {
+            ...meta,
+            status: 'CANCELLED',
+          },
+        },
+      })
+
+      return mapCalendarEventToSession(updated)
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error cancelling mentoring session:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to cancel mentoring session')
     }
@@ -174,70 +278,50 @@ export class MentoringService implements IMentoringService {
 
   async getSessions(userId: string): Promise<MentoringSession[]> {
     try {
-      // Mock implementation - get sessions where user is mentor or mentee
-      const sessions: MentoringSession[] = [
-        {
-          id: crypto.randomUUID(),
-          mentorId: 'mentor-001',
-          menteeId: userId,
-          scheduledAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000), // 3 days from now
-          duration: 60,
-          status: 'SCHEDULED',
-          topic: 'Balancing academics and athletics',
-          notes: 'First mentoring session',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          id: crypto.randomUUID(),
-          mentorId: 'mentor-002',
-          menteeId: userId,
-          scheduledAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), // 7 days ago
-          duration: 45,
-          status: 'COMPLETED',
-          topic: 'Study strategies',
-          notes: 'Great discussion on time management',
-          feedback: 'Very helpful session, learned a lot about prioritization',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]
+      const profile = await resolveStudentProfile(userId)
+      const resolvedUserId = profile?.userId ?? userId
 
-      return sessions
+      const events = await prisma.calendarEvent.findMany({
+        where: {
+          userId: resolvedUserId,
+          eventType: 'MEETING',
+        },
+        orderBy: { startTime: 'asc' },
+      })
+
+      return events.map(mapCalendarEventToSession)
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error getting mentoring sessions:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to retrieve mentoring sessions')
     }
   }
 
   /**
-   * Calculate compatibility score between mentor and mentee
-   * Based on common interests, sport, major, etc.
+   * Deterministically calculate compatibility score between mentor and mentee
    */
   private calculateCompatibilityScore(
-    mentor: any,
-    mentee: any
+    mentor: { sport?: string; major?: string },
+    mentee: { sport?: string; major?: string },
+    focusAreas: string[] = []
   ): { score: number; commonInterests: string[] } {
-    let score = 0
-    const commonInterests: string[] = []
+    let score = 0.5
+    const commonInterests: string[] = [...focusAreas]
 
-    // Same sport increases compatibility
-    if (mentor.sport === mentee.sport) {
-      score += 0.3
-      commonInterests.push(mentor.sport)
+    if (mentor.sport && mentee.sport && mentor.sport === mentee.sport) {
+      score += 0.25
     }
 
-    // Similar major
-    if (mentor.major === mentee.major) {
-      score += 0.2
-      commonInterests.push(mentor.major)
+    if (mentor.major && mentee.major && mentor.major === mentee.major) {
+      score += 0.15
     }
 
-    // Add other factors (interests, goals, etc.)
-    score += Math.random() * 0.5 // Placeholder for additional factors
+    score += Math.min(focusAreas.length * 0.05, 0.1)
 
     return {
-      score: Math.min(score, 1.0),
+      score: Math.min(Number(score.toFixed(2)), 1.0),
       commonInterests,
     }
   }

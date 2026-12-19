@@ -24,7 +24,28 @@ interface RateLimitConfig {
 }
 
 // In-memory store for development (use Redis in production)
+export const MAX_RATE_LIMIT_ENTRIES = 10_000;
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+
+function ensureStoreCapacity(key: string): void {
+  if (rateLimitStore.has(key) || rateLimitStore.size < MAX_RATE_LIMIT_ENTRIES) {
+    return;
+  }
+
+  cleanupRateLimitStore();
+
+  while (rateLimitStore.size >= MAX_RATE_LIMIT_ENTRIES) {
+    const oldestKey = rateLimitStore.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    rateLimitStore.delete(oldestKey);
+  }
+}
+
+export function getRateLimitStoreSize(): number {
+  return rateLimitStore.size;
+}
 
 /**
  * Service-specific rate limits
@@ -63,6 +84,7 @@ export async function checkRateLimit(
 
   // Reset if window expired
   if (!record || now >= record.resetAt) {
+    ensureStoreCapacity(key);
     rateLimitStore.set(key, {
       count: 1,
       resetAt: now + config.windowMs,
@@ -146,5 +168,6 @@ export function cleanupRateLimitStore(): void {
 
 // Cleanup every 5 minutes in production
 if (process.env.NODE_ENV === 'production') {
-  setInterval(cleanupRateLimitStore, 5 * 60 * 1000);
+  const cleanupTimer = setInterval(cleanupRateLimitStore, 5 * 60 * 1000);
+  cleanupTimer.unref?.();
 }

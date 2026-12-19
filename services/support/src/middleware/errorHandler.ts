@@ -1,15 +1,38 @@
 import { Context, MiddlewareHandler } from 'hono'
+import {
+  AppError as ApiAppError,
+  type ErrorCategory,
+  type ErrorCode,
+} from '@aah/api-utils'
 import { ErrorResponse } from '../types'
 
-export class AppError extends Error {
+function categoryForStatusCode(statusCode: number): ErrorCategory {
+  if (statusCode === 401) return 'AUTH' as ErrorCategory
+  if (statusCode === 403) return 'FORBIDDEN' as ErrorCategory
+  if (statusCode === 404) return 'NOT_FOUND' as ErrorCategory
+  if (statusCode === 409) return 'CONFLICT' as ErrorCategory
+  if (statusCode === 429) return 'RATE_LIMIT' as ErrorCategory
+  if (statusCode >= 400 && statusCode < 500) return 'VALIDATION' as ErrorCategory
+  return 'SERVER' as ErrorCategory
+}
+
+export class AppError extends ApiAppError {
   constructor(
-    public statusCode: number,
-    public code: string,
+    statusCode: number,
+    code: string,
     message: string,
-    public details?: any
+    details?: any
   ) {
-    super(message)
+    super(
+      message,
+      code as ErrorCode,
+      categoryForStatusCode(statusCode),
+      statusCode,
+      details,
+      statusCode < 500
+    )
     this.name = 'AppError'
+    Object.setPrototypeOf(this, AppError.prototype)
   }
 }
 

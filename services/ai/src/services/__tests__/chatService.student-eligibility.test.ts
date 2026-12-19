@@ -6,10 +6,11 @@ jest.mock('@ai-sdk/anthropic', () => ({
   anthropic: jest.fn(),
 }))
 
-import { generateText } from 'ai'
+import { generateText, streamText } from 'ai'
 import { ChatService } from '../chatService'
 import { loadStudentEligibilityGate, resolveDbUserId } from '../studentEligibilityContext'
 import { ragPipeline } from '../ragPipeline'
+import { AI_CONFIG } from '../../config'
 
 jest.mock('ai', () => ({
   generateText: jest.fn(),
@@ -58,6 +59,7 @@ const { prisma } = jest.requireMock('@aah/database') as {
 }
 
 const mockGenerateText = generateText as jest.MockedFunction<typeof generateText>
+const mockStreamText = streamText as jest.MockedFunction<typeof streamText>
 const mockRagQuery = ragPipeline.query as jest.Mock
 const mockResolveDbUserId = resolveDbUserId as jest.MockedFunction<typeof resolveDbUserId>
 const mockLoadGate = loadStudentEligibilityGate as jest.MockedFunction<typeof loadStudentEligibilityGate>
@@ -212,5 +214,81 @@ describe('ChatService student eligibility (PRD v2.2)', () => {
       select: { id: true },
     })
     expect(prisma.message.findMany).not.toHaveBeenCalled()
+  })
+
+  it('STUDENT_ATHLETE in chat(): buffers response with generateText (no live streamText) and runs eligibility guard', async () => {
+    mockLoadGate.mockResolvedValue({
+      hasRecordedComplianceReview: false,
+      snapshotLines: ['No compliance-reviewed eligibility record found yet for recent terms.'],
+    })
+    mockGenerateText.mockResolvedValue({
+      text: 'You are eligible to compete this fall!',
+      usage: { inputTokens: 10, outputTokens: 15, totalTokens: 25 },
+    } as Awaited<ReturnType<typeof generateText>>)
+
+    const result = await service.chat('clerk-student', 'Am I eligible to play this fall?', {
+      userRole: 'STUDENT_ATHLETE',
+    })
+
+    expect(mockGenerateText).toHaveBeenCalledTimes(1)
+    expect(mockStreamText).not.toHaveBeenCalled()
+    expect(mockLoadGate).toHaveBeenCalledWith('db-student-1')
+
+    const reader = result.stream.getReader()
+    const decoder = new TextDecoder()
+    let streamed = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      streamed += decoder.decode(value, { stream: true })
+    }
+    expect(streamed.toLowerCase()).not.toMatch(/\byou are eligible\b/)
+    expect(streamed).toContain('preliminary decision support')
+  })
+
+  it('STUDENT_ATHLETE in chatSync(): applies student eligibility guard and preliminary disclaimer', async () => {
+    mockLoadGate.mockResolvedValue({
+      hasRecordedComplianceReview: false,
+      snapshotLines: [],
+    })
+    mockGenerateText.mockResolvedValue({
+      text: 'You are cleared to compete next week.',
+      usage: { inputTokens: 10, outputTokens: 10, totalTokens: 20 },
+    } as Awaited<ReturnType<typeof generateText>>)
+
+    const result = await service.chatSync('clerk-student', 'Am I eligible to compete?', {
+      userRole: ' student_athlete ',
+    })
+
+    expect(result.response.toLowerCase()).not.toContain('cleared to compete')
+    expect(result.response).toContain('preliminary decision support')
+    expect(mockLoadGate).toHaveBeenCalledWith('db-student-1')
+  })
+
+  it('chatSync(): enforces maxMessageLength parity with chat()', async () => {
+    const oversized = 'a'.repeat(AI_CONFIG.security.maxMessageLength + 1)
+
+    await expect(
+      service.chatSync('clerk-student', oversized, { userRole: 'COACH' })
+    ).rejects.toThrow(/Message too long/i)
+    expect(mockGenerateText).not.toHaveBeenCalled()
+    expect(prisma.message.create).not.toHaveBeenCalled()
+  })
+
+  it('chatSync(): updates conversation title on first message (parity with chat())', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: 'conv-1',
+      userId: 'db-student-1',
+      title: null,
+    })
+
+    await service.chatSync('clerk-student', 'Help me plan my Fall 2026 schedule', {
+      userRole: 'COACH',
+    })
+
+    expect(prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: 'conv-1' },
+      data: { title: 'Help me plan my Fall 2026 schedule' },
+    })
   })
 })

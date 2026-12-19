@@ -97,6 +97,7 @@ app.post('/', async (c) => {
       data: alert,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error creating alert:', error)
 
     if (error.name === 'ZodError') {
@@ -145,6 +146,7 @@ app.put('/:alertId/acknowledge', async (c) => {
       data: alert,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error acknowledging alert:', error)
 
     if (error.name === 'ZodError') {
@@ -194,6 +196,7 @@ app.put('/:alertId/resolve', async (c) => {
       data: alert,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error resolving alert:', error)
 
     if (error.name === 'ZodError') {

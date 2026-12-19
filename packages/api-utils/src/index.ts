@@ -80,6 +80,9 @@ export {
   requestLogger,
   errorLogger,
   redactSensitiveData,
+
+  // Types
+  type RequestLoggerOptions,
 } from './utils/logging';
 
 // Export HTTP utilities
@@ -104,6 +107,7 @@ export {
 export {
   // Classes
   RateLimiter,
+  SlidingWindowRateLimiter,
 
   // Functions
   createRateLimiter,
@@ -131,7 +135,21 @@ export {
   // Request ID
   requestIdMiddleware,
 
+  // Security headers
+  securityHeadersMiddleware,
+  parseAllowedOrigins,
+
   // Types
   type CorsOptions,
   type RequestIdOptions,
+  type SecurityHeadersOptions,
+  type ParseAllowedOriginsOptions,
 } from './middleware/index';
+
+// Export Node.js HTTP server adapter utilities
+export {
+  startNodeServer,
+  shouldStartNodeServer,
+  type FetchHandler,
+  type StartNodeServerOptions,
+} from './utils/nodeServer';

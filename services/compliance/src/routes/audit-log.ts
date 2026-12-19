@@ -13,6 +13,8 @@ import {
   ForbiddenError,
 } from '@aah/api-utils'
 import { prisma } from '@aah/database'
+import { assertCanReadStudentCompliance } from '../middleware/studentAccess'
+import { formatStudentName } from './helpers'
 
 const routes = new Hono()
 
@@ -47,6 +49,8 @@ routes.get('/audit-log/:studentId', async (c) => {
     throw new NotFoundError('Student not found', 'student')
   }
 
+  assertCanReadStudentCompliance(currentUser, student)
+
   // Get total count
   const totalCount = await prisma.complianceRecord.count({
     where: {
@@ -66,8 +70,11 @@ routes.get('/audit-log/:studentId', async (c) => {
     take: pageSize,
   })
 
+  const studentName = formatStudentName(student, student.studentProfile.studentId)
+
   const auditLog = records.map(record => ({
     id: record.id,
+    studentName,
     checkedAt: record.createdAt,
     isEligible: record.isEligible,
     termGpa: record.termGpa,
@@ -76,6 +83,11 @@ routes.get('/audit-log/:studentId', async (c) => {
     progressPercent: record.progressPercent,
     violations: record.violations,
     ruleVersion: record.ruleVersion,
+    term: record.term,
+    academicYear: record.academicYear,
+    notes: record.notes,
+    reviewedBy: record.reviewedBy,
+    reviewedAt: record.reviewedAt,
   }))
 
   return c.json(paginatedResponse(

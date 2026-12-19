@@ -13,6 +13,9 @@ jest.mock('@aah/database', () => ({
     evalRun: {
       findMany: jest.fn(),
     },
+    evalBaseline: {
+      findMany: jest.fn(),
+    },
   },
 }));
 
@@ -25,6 +28,63 @@ describe('GET /api/evals/runs', () => {
     jest.clearAllMocks();
     mockAuth.mockResolvedValue({ userId: 'clerk-admin' });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({ role: 'ADMIN' });
+    (prisma.evalBaseline.findMany as jest.Mock).mockResolvedValue([]);
+  });
+
+  it('allows STAFF users to access eval runs', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ role: 'STAFF' });
+    (prisma.evalRun.findMany as jest.Mock).mockResolvedValue([]);
+
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ runs: [] });
+  });
+
+  it('detects regressions against active baselines for the same dataset', async () => {
+    const mockDate = new Date('2026-04-01T00:00:00.000Z');
+    (prisma.evalBaseline.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'base-1',
+        runId: 'run-baseline',
+        datasetId: 'dataset-1',
+        isActive: true,
+      },
+    ]);
+    (prisma.evalRun.findMany as jest.Mock)
+      .mockResolvedValueOnce([
+        {
+          id: 'run-regressed',
+          datasetId: 'dataset-1',
+          datasetName: 'NCAA Compliance',
+          modelId: 'gpt-4o',
+          status: 'completed',
+          createdAt: mockDate,
+          metrics: {
+            accuracy: 0.78,
+            passRate: 0.78,
+            totalTests: 50,
+            totalCost: 0.5,
+            avgLatencyMs: 600,
+          },
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'run-baseline',
+          datasetId: 'dataset-1',
+          metrics: {
+            accuracy: 0.94,
+            passRate: 0.94,
+          },
+        },
+      ]);
+
+    const response = await GET();
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.runs[0].hasRegressions).toBe(true);
+    expect(data.runs[0].regressionCount).toBeGreaterThan(0);
   });
 
   it('returns formatted eval runs from database', async () => {

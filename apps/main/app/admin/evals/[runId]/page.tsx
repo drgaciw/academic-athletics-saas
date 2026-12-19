@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
 import ReactDiffViewer from "react-diff-viewer-continued";
+import { escapeCsvCell, formatPercent } from "@/lib/evals/format";
 import {
   Card,
   CardHeader,
@@ -98,7 +99,9 @@ export default function EvalRunDetailsPage() {
         r.metadata.latency.toFixed(0),
         (r.metadata.cost || 0).toFixed(4),
       ]);
-      const csv = [headers, ...rows].map((row) => row.join(",")).join("\n");
+      const csv = [headers, ...rows]
+        .map((row) => row.map((cell) => escapeCsvCell(cell)).join(","))
+        .join("\n");
       const dataBlob = new Blob([csv], { type: "text/csv" });
       const url = URL.createObjectURL(dataBlob);
       const link = document.createElement("a");
@@ -204,7 +207,7 @@ export default function EvalRunDetailsPage() {
           <CardHeader>
             <CardDescription>Accuracy</CardDescription>
             <CardTitle className="text-3xl">
-              {(report.metrics.passRate * 100).toFixed(1)}%
+              {formatPercent(report.metrics.passRate)}
             </CardTitle>
           </CardHeader>
         </Card>
@@ -262,7 +265,7 @@ export default function EvalRunDetailsPage() {
                     <TableCell className="text-right">{category.totalTests}</TableCell>
                     <TableCell className="text-right">{category.passedTests}</TableCell>
                     <TableCell className="text-right">
-                      {(category.passRate * 100).toFixed(1)}%
+                      {formatPercent(category.passRate)}
                     </TableCell>
                     <TableCell className="text-right">
                       {category.averageScore.toFixed(2)}
@@ -385,8 +388,8 @@ export default function EvalRunDetailsPage() {
               <h3 className="font-semibold mb-2">Expected vs Actual Output:</h3>
               <div className="border rounded-lg overflow-hidden">
                 <ReactDiffViewer
-                  oldValue={JSON.stringify(selectedTest.expected, null, 2)}
-                  newValue={JSON.stringify(selectedTest.actual, null, 2)}
+                  oldValue={JSON.stringify(selectedTest.expected ?? null, null, 2)}
+                  newValue={JSON.stringify(selectedTest.actual ?? null, null, 2)}
                   splitView={true}
                   leftTitle="Expected"
                   rightTitle="Actual"

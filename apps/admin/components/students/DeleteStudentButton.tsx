@@ -1,7 +1,6 @@
 'use client'
 
 import { Button } from '@aah/ui'
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { deleteStudent } from '../../app/students/actions'
 import { toast } from 'sonner'
@@ -10,8 +9,17 @@ type DeleteStudentButtonProps = {
   studentId: string
 }
 
+function isRedirectError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'digest' in error &&
+    typeof (error as { digest?: unknown }).digest === 'string' &&
+    (error as { digest: string }).digest.startsWith('NEXT_REDIRECT')
+  )
+}
+
 export function DeleteStudentButton({ studentId }: DeleteStudentButtonProps) {
-  const router = useRouter()
   const [isDeleting, setIsDeleting] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
 
@@ -26,9 +34,12 @@ export function DeleteStudentButton({ studentId }: DeleteStudentButtonProps) {
         setIsDeleting(false)
       } else {
         toast.success('Student deleted successfully')
-        // The server action redirects, so we don't need to do anything here
       }
     } catch (error) {
+      if (isRedirectError(error)) {
+        toast.success('Student deleted successfully')
+        throw error
+      }
       console.error('Delete error:', error)
       toast.error('Failed to delete student')
       setIsDeleting(false)
@@ -59,10 +70,7 @@ export function DeleteStudentButton({ studentId }: DeleteStudentButtonProps) {
   }
 
   return (
-    <Button
-      onClick={() => setShowConfirm(true)}
-      variant="destructive"
-    >
+    <Button onClick={() => setShowConfirm(true)} variant="destructive">
       Delete Student
     </Button>
   )

@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from '@aah/ui';
 import { ArrowLeft } from 'lucide-react';
+import { safeExternalUrl } from '@/lib/security/safe-url';
 import { AcknowledgeForm } from './acknowledge-form';
 
 interface PageProps {
@@ -76,14 +77,18 @@ export default async function ComplianceChangeDetailPage(props: PageProps) {
           <div className="rounded-md bg-muted/50 p-4 text-sm">
             <p>
               <span className="font-medium">Evidence URL:</span>{' '}
-              <a
-                href={change.evidenceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary underline"
-              >
-                {change.evidenceUrl}
-              </a>
+              {safeExternalUrl(change.evidenceUrl) ? (
+                <a
+                  href={safeExternalUrl(change.evidenceUrl)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary underline"
+                >
+                  {change.evidenceUrl}
+                </a>
+              ) : (
+                <span className="text-muted-foreground">Unavailable</span>
+              )}
             </p>
             <p className="mt-2">
               <span className="font-medium">Classification:</span> {change.classification}

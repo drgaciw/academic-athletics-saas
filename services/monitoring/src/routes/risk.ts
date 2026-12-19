@@ -1,11 +1,42 @@
 // Risk assessment route - integrates with AI Service
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { RiskAssessmentRequest, RiskAssessmentResponse } from '../types'
+import { RiskAssessmentResponse } from '../types'
 
 const app = new Hono()
 
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:3000/api/ai'
+function buildAiPredictUrl(): string {
+  const raw = process.env.AI_SERVICE_URL?.trim() || 'http://localhost:3007'
+  const stripped = raw.replace(/\/+$/, '')
+  if (stripped.endsWith('/api/ai')) {
+    return `${stripped}/predict/risk`
+  }
+  return `${stripped}/api/ai/predict/risk`
+}
+
+function normalizeRiskScore(rawScore: number | undefined): number {
+  if (typeof rawScore !== 'number' || !Number.isFinite(rawScore)) return 0
+  if (rawScore >= 0 && rawScore <= 1) return Math.round(rawScore * 100)
+  return Math.max(0, Math.min(100, Math.round(rawScore)))
+}
+
+function normalizeRecommendations(
+  recs: Array<string | { action?: string; priority?: string }> | undefined
+): string[] | undefined {
+  if (!recs) return undefined
+  return recs
+    .map((item) => (typeof item === 'string' ? item : item?.action ?? ''))
+    .filter(Boolean)
+}
+
+function buildForwardHeaders(c: { req: { header: (name: string) => string | undefined } }): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const auth = c.req.header('Authorization')
+  const correlationId = c.req.header('X-Correlation-ID')
+  if (auth) headers['Authorization'] = auth
+  if (correlationId) headers['X-Correlation-ID'] = correlationId
+  return headers
+}
 
 // POST /api/monitoring/risk-assessment
 app.post('/', async (c) => {
@@ -13,18 +44,17 @@ app.post('/', async (c) => {
     const body = await c.req.json()
 
     const schema = z.object({
-      studentId: z.string(),
+      studentId: z.string().min(1),
       includeRecommendations: z.boolean().optional().default(true),
     })
 
     const validated = schema.parse(body)
+    const predictUrl = buildAiPredictUrl()
 
-    // Call AI Service for risk prediction
-    const response = await fetch(`${AI_SERVICE_URL}/predict/risk`, {
+    const response = await fetch(predictUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildForwardHeaders(c),
+      signal: AbortSignal.timeout(30_000),
       body: JSON.stringify({
         studentId: validated.studentId,
         includeRecommendations: validated.includeRecommendations,
@@ -32,25 +62,42 @@ app.post('/', async (c) => {
     })
 
     if (!response.ok) {
-      throw new Error(`AI Service returned status ${response.status}`)
+      return c.json(
+        {
+          error: {
+            code: response.status === 401 || response.status === 403 ? 'AI_AUTH_ERROR' : 'AI_SERVICE_ERROR',
+            message: `AI Service returned status ${response.status}`,
+            timestamp: new Date().toISOString(),
+          },
+        },
+        response.status >= 400 && response.status < 600 ? (response.status as any) : 502
+      )
     }
 
-    const aiResult = (await response.json()) as {
+    const json = (await response.json()) as {
+      data?: {
+        riskScore?: number
+        confidence?: number
+        factors?: RiskAssessmentResponse['factors']
+        recommendations?: Array<string | { action?: string; priority?: string }>
+      }
       riskScore?: number
       confidence?: number
       factors?: RiskAssessmentResponse['factors']
-      recommendations?: string[]
+      recommendations?: Array<string | { action?: string; priority?: string }>
     }
 
-    // Transform AI Service response to our format
+    const aiResult = json.data ?? json
+    const normalizedScore = normalizeRiskScore(aiResult.riskScore)
+
     const riskAssessment: RiskAssessmentResponse = {
       studentId: validated.studentId,
-      riskScore: aiResult.riskScore || 0,
-      riskLevel: determineRiskLevel(aiResult.riskScore || 0),
-      confidence: aiResult.confidence || 0,
-      factors: aiResult.factors || [],
+      riskScore: normalizedScore,
+      riskLevel: determineRiskLevel(normalizedScore),
+      confidence: aiResult.confidence ?? 0,
+      factors: aiResult.factors ?? [],
       recommendations: validated.includeRecommendations
-        ? aiResult.recommendations
+        ? normalizeRecommendations(aiResult.recommendations)
         : undefined,
       generatedAt: new Date().toISOString(),
     }
@@ -60,6 +107,7 @@ app.post('/', async (c) => {
       data: riskAssessment,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error performing risk assessment:', error)
 
     if (error.name === 'ZodError') {
@@ -76,8 +124,20 @@ app.post('/', async (c) => {
       )
     }
 
-    // Check if AI Service is unavailable
-    if (error.message.includes('fetch')) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      return c.json(
+        {
+          error: {
+            code: 'AI_SERVICE_TIMEOUT',
+            message: 'AI Service request timed out',
+            timestamp: new Date().toISOString(),
+          },
+        },
+        504
+      )
+    }
+
+    if (String(error?.message || '').includes('fetch')) {
       return c.json(
         {
           error: {
@@ -110,21 +170,21 @@ app.post('/batch', async (c) => {
     const body = await c.req.json()
 
     const schema = z.object({
-      studentIds: z.array(z.string()),
+      studentIds: z.array(z.string().min(1)).min(1).max(50),
       includeRecommendations: z.boolean().optional().default(false),
     })
 
     const validated = schema.parse(body)
+    const predictUrl = buildAiPredictUrl()
+    const forwardHeaders = buildForwardHeaders(c)
 
-    // Perform risk assessments for all students in parallel
     const assessments = await Promise.all(
       validated.studentIds.map(async (studentId) => {
         try {
-          const response = await fetch(`${AI_SERVICE_URL}/predict/risk`, {
+          const response = await fetch(predictUrl, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
+            headers: forwardHeaders,
+            signal: AbortSignal.timeout(30_000),
             body: JSON.stringify({
               studentId,
               includeRecommendations: validated.includeRecommendations,
@@ -138,21 +198,30 @@ app.post('/batch', async (c) => {
             }
           }
 
-          const aiResult = (await response.json()) as {
+          const json = (await response.json()) as {
+            data?: {
+              riskScore?: number
+              confidence?: number
+              factors?: RiskAssessmentResponse['factors']
+              recommendations?: Array<string | { action?: string; priority?: string }>
+            }
             riskScore?: number
             confidence?: number
             factors?: RiskAssessmentResponse['factors']
-            recommendations?: string[]
+            recommendations?: Array<string | { action?: string; priority?: string }>
           }
+
+          const aiResult = json.data ?? json
+          const normalizedScore = normalizeRiskScore(aiResult.riskScore)
 
           return {
             studentId,
-            riskScore: aiResult.riskScore || 0,
-            riskLevel: determineRiskLevel(aiResult.riskScore || 0),
-            confidence: aiResult.confidence || 0,
-            factors: aiResult.factors || [],
+            riskScore: normalizedScore,
+            riskLevel: determineRiskLevel(normalizedScore),
+            confidence: aiResult.confidence ?? 0,
+            factors: aiResult.factors ?? [],
             recommendations: validated.includeRecommendations
-              ? aiResult.recommendations
+              ? normalizeRecommendations(aiResult.recommendations)
               : undefined,
             generatedAt: new Date().toISOString(),
           }
@@ -165,7 +234,6 @@ app.post('/batch', async (c) => {
       })
     )
 
-    // Separate successful and failed assessments
     const successful = assessments.filter((a) => !('error' in a))
     const failed = assessments.filter((a) => 'error' in a)
 
@@ -180,6 +248,7 @@ app.post('/batch', async (c) => {
       },
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error performing batch risk assessment:', error)
 
     if (error.name === 'ZodError') {
@@ -209,7 +278,6 @@ app.post('/batch', async (c) => {
   }
 })
 
-// Helper function to determine risk level from score
 function determineRiskLevel(
   score: number
 ): 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' {

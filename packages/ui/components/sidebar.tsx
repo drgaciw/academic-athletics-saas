@@ -24,8 +24,16 @@ export interface SidebarProps {
     title?: string;
     children: React.ReactNode;
     'aria-label'?: string;
+    'aria-current'?: 'page' | undefined;
   }>;
   className?: string;
+}
+
+function normalizePath(path: string): string {
+  if (path.length > 1) {
+    return path.replace(/\/+$/, '');
+  }
+  return path;
 }
 
 export function Sidebar({
@@ -41,8 +49,29 @@ export function Sidebar({
   const collapsed = controlledCollapsed ?? internalCollapsed;
   const setCollapsed = onCollapsedChange ?? setInternalCollapsed;
 
-  const isActive = (href: string) => {
-    return currentPath === href || currentPath.startsWith(href + '/');
+  const normalizedCurrent = normalizePath(currentPath);
+
+  const matchesPath = (href: string) => {
+    const normalizedHref = normalizePath(href);
+    if (normalizedCurrent === normalizedHref) {
+      return true;
+    }
+    return normalizedHref !== '/' && normalizedCurrent.startsWith(normalizedHref + '/');
+  };
+
+  const isActive = (href: string, siblings: SidebarItem[]) => {
+    const normalizedHref = normalizePath(href);
+    if (normalizedCurrent === normalizedHref) {
+      return true;
+    }
+    if (normalizedHref === '/' || !normalizedCurrent.startsWith(normalizedHref + '/')) {
+      return false;
+    }
+    return !siblings.some((sibling) => {
+      if (sibling.href === href) return false;
+      const siblingHref = normalizePath(sibling.href);
+      return matchesPath(sibling.href) && siblingHref.length > normalizedHref.length;
+    });
   };
 
   return (
@@ -72,7 +101,7 @@ export function Sidebar({
       <nav className="flex-1 space-y-1 p-4">
         {items.map((item) => {
           const Icon = item.icon;
-          const active = isActive(item.href);
+          const active = isActive(item.href, items);
 
           return (
             <div key={item.href}>
@@ -86,6 +115,7 @@ export function Sidebar({
                 )}
                 title={collapsed ? item.label : undefined}
                 aria-label={collapsed ? item.label : undefined}
+                aria-current={active ? 'page' : undefined}
               >
                 {Icon && <Icon className="h-5 w-5 flex-shrink-0" aria-hidden="true" />}
                 {!collapsed && (
@@ -98,25 +128,29 @@ export function Sidebar({
                     )}
                   </>
                 )}
-                    </LinkComponent>
+              </LinkComponent>
 
               {/* Nested Items */}
               {!collapsed && item.children && (
                 <div className="ml-6 mt-1 space-y-1">
-                  {item.children.map((child) => (
-                    <LinkComponent
-                      key={child.href}
-                      href={child.href}
-                      className={cn(
-                        'flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors',
-                        'hover:bg-accent hover:text-accent-foreground',
-                        isActive(child.href) && 'bg-accent text-accent-foreground'
-                      )}
-                    >
-                      {child.icon && <child.icon className="h-4 w-4" aria-hidden="true" />}
-                      <span>{child.label}</span>
-                    </LinkComponent>
-                  ))}
+                  {item.children.map((child) => {
+                    const childActive = isActive(child.href, item.children!);
+                    return (
+                      <LinkComponent
+                        key={child.href}
+                        href={child.href}
+                        className={cn(
+                          'flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors',
+                          'hover:bg-accent hover:text-accent-foreground',
+                          childActive && 'bg-accent text-accent-foreground'
+                        )}
+                        aria-current={childActive ? 'page' : undefined}
+                      >
+                        {child.icon && <child.icon className="h-4 w-4" aria-hidden="true" />}
+                        <span>{child.label}</span>
+                      </LinkComponent>
+                    );
+                  })}
                 </div>
               )}
             </div>

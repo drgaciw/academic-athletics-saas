@@ -1,7 +1,16 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
+import { logger as honoLogger } from 'hono/logger';
 import { prettyJSON } from 'hono/pretty-json';
+import { requireAuth, rateLimitMiddleware } from '@aah/auth';
+import {
+  createLogger,
+  createErrorHandler,
+  securityHeadersMiddleware,
+  parseAllowedOrigins,
+  startNodeServer,
+  shouldStartNodeServer,
+} from '@aah/api-utils';
 
 // Import routes
 import travelLetterRoutes from './routes/travelLetter';
@@ -13,29 +22,36 @@ import sisRoutes from './routes/sis';
 import transcriptRoutes from './routes/transcript';
 import reminderRoutes from './routes/reminders';
 
-const app = new Hono();
-
-// Middleware
-app.use('*', cors());
-app.use('*', logger());
-app.use('*', prettyJSON());
-
-// Error handling middleware
-app.onError((err, c) => {
-  console.error('Integration Service Error:', err);
-
-  return c.json({
-    error: {
-      code: err.name || 'INTERNAL_ERROR',
-      message: err.message || 'An unexpected error occurred',
-      details: process.env.NODE_ENV === 'development' ? err.stack : undefined,
-      timestamp: new Date().toISOString(),
-      requestId: c.req.header('x-request-id') || crypto.randomUUID(),
-    },
-  }, 500);
+const serviceLogger = createLogger('integration-service', {
+  minLevel: (process.env.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error') || 'info',
+  prettyPrint: process.env.NODE_ENV === 'development',
 });
 
-// Health check
+const app = new Hono();
+
+// Global security headers before CORS, auth, and routes
+app.use('*', securityHeadersMiddleware());
+
+// Middleware
+app.use(
+  '*',
+  cors({
+    origin: parseAllowedOrigins(process.env.ALLOWED_ORIGINS, { credentials: true }),
+    credentials: true,
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Correlation-ID', 'X-Request-ID'],
+    maxAge: 86400,
+  })
+);
+app.use('*', honoLogger());
+if (process.env.NODE_ENV === 'development') {
+  app.use('*', prettyJSON());
+}
+
+// Unified error handling middleware
+app.onError(createErrorHandler(serviceLogger));
+
+// Public health check
 app.get('/health', (c) => {
   return c.json({
     status: 'healthy',
@@ -43,6 +59,10 @@ app.get('/health', (c) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Zero-Trust authentication and post-auth rate limiting on all /api/* routes
+app.use('/api/*', requireAuth());
+app.use('/api/*', rateLimitMiddleware());
 
 // Routes
 app.route('/api/integration/travel-letter', travelLetterRoutes);
@@ -66,8 +86,11 @@ app.notFound((c) => {
   }, 404);
 });
 
-const port = process.env.PORT || 3006;
+const port = Number(process.env.PORT || 3006);
 
-console.log(`Integration Service running on port ${port}`);
+if (process.env.NODE_ENV !== 'production' && shouldStartNodeServer()) {
+  startNodeServer(app.fetch, port);
+  console.log(`Integration Service running on port ${port}`);
+}
 
 export default app;

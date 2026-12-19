@@ -6,24 +6,48 @@ import {
   StudyHallCheckInInput,
 } from '../types'
 import { AppError } from '../middleware/errorHandler'
+import { resolveStudentUserId } from './studentResolver'
+
+const DEFAULT_REQUIRED_WEEKLY_HOURS = 10
+
+type PrismaStudyHallRow = {
+  id: string
+  studentId: string
+  location: string
+  checkInTime: Date
+  checkOutTime: Date | null
+  duration: number | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+function mapAttendance(row: PrismaStudyHallRow): StudyHallAttendance {
+  return {
+    id: row.id,
+    studentId: row.studentId,
+    location: row.location,
+    checkInTime: row.checkInTime,
+    checkOutTime: row.checkOutTime ?? undefined,
+    duration: row.duration ?? undefined,
+    wasCompleted: row.checkOutTime !== null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
 
 export class StudyHallService implements IStudyHallService {
   async checkIn(data: StudyHallCheckInInput): Promise<StudyHallAttendance> {
     try {
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: data.studentId },
+      const resolvedUserId = await resolveStudentUserId(data.studentId)
+
+      const activeSession = await prisma.studyHallAttendance.findFirst({
+        where: {
+          studentId: resolvedUserId,
+          checkOutTime: null,
+        },
       })
 
-      if (!student) {
-        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
-      }
-
-      // Check if student has an active check-in
-      // In production, query database for active sessions
-      const hasActiveSession = false // Mock check
-
-      if (hasActiveSession) {
+      if (activeSession) {
         throw new AppError(
           409,
           'ALREADY_CHECKED_IN',
@@ -31,20 +55,15 @@ export class StudyHallService implements IStudyHallService {
         )
       }
 
-      // Create attendance record
-      const attendance: StudyHallAttendance = {
-        id: crypto.randomUUID(),
-        studentId: data.studentId,
-        location: data.location,
-        checkInTime: new Date(),
-        checkOutTime: undefined,
-        duration: undefined,
-        wasCompleted: false,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      }
+      const created = await prisma.studyHallAttendance.create({
+        data: {
+          studentId: resolvedUserId,
+          location: data.location,
+          checkInTime: new Date(),
+        },
+      })
 
-      return attendance
+      return mapAttendance(created)
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -56,25 +75,55 @@ export class StudyHallService implements IStudyHallService {
 
   async checkOut(attendanceId: string, studentId: string): Promise<StudyHallAttendance> {
     try {
-      // Mock implementation - in production, fetch and update the attendance record
-      const checkInTime = new Date(Date.now() - 2 * 60 * 60 * 1000) // 2 hours ago
-      const checkOutTime = new Date()
-      const duration = Math.floor((checkOutTime.getTime() - checkInTime.getTime()) / 60000) // minutes
+      const resolvedUserId = await resolveStudentUserId(studentId)
 
-      const attendance: StudyHallAttendance = {
-        id: attendanceId,
-        studentId: studentId,
-        location: 'Main Study Hall',
-        checkInTime: checkInTime,
-        checkOutTime: checkOutTime,
-        duration: duration,
-        wasCompleted: true,
-        createdAt: checkInTime,
-        updatedAt: checkOutTime,
+      const existing = await prisma.studyHallAttendance.findUnique({
+        where: { id: attendanceId },
+      })
+
+      if (!existing) {
+        throw new AppError(
+          404,
+          'ATTENDANCE_NOT_FOUND',
+          'Study hall attendance record not found'
+        )
       }
 
-      return attendance
+      if (existing.studentId !== resolvedUserId) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'You can only check out of your own study hall session'
+        )
+      }
+
+      if (existing.checkOutTime !== null) {
+        throw new AppError(
+          409,
+          'ALREADY_CHECKED_OUT',
+          'Study hall session is already checked out'
+        )
+      }
+
+      const checkOutTime = new Date()
+      const duration = Math.max(
+        0,
+        Math.round((checkOutTime.getTime() - new Date(existing.checkInTime).getTime()) / 60_000)
+      )
+
+      const updated = await prisma.studyHallAttendance.update({
+        where: { id: attendanceId },
+        data: {
+          checkOutTime,
+          duration,
+        },
+      })
+
+      return mapAttendance(updated)
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error checking out from study hall:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to check out from study hall')
     }
@@ -85,42 +134,15 @@ export class StudyHallService implements IStudyHallService {
     limit: number = 10
   ): Promise<StudyHallAttendance[]> {
     try {
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: studentId },
+      const resolvedUserId = await resolveStudentUserId(studentId)
+
+      const rows = await prisma.studyHallAttendance.findMany({
+        where: { studentId: resolvedUserId },
+        orderBy: { checkInTime: 'desc' },
+        take: limit,
       })
 
-      if (!student) {
-        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
-      }
-
-      // Mock implementation - return recent attendance records
-      const records: StudyHallAttendance[] = [
-        {
-          id: crypto.randomUUID(),
-          studentId: studentId,
-          location: 'Main Study Hall',
-          checkInTime: new Date('2025-11-07T14:00:00'),
-          checkOutTime: new Date('2025-11-07T16:30:00'),
-          duration: 150,
-          wasCompleted: true,
-          createdAt: new Date('2025-11-07T14:00:00'),
-          updatedAt: new Date('2025-11-07T16:30:00'),
-        },
-        {
-          id: crypto.randomUUID(),
-          studentId: studentId,
-          location: 'Library Study Room',
-          checkInTime: new Date('2025-11-05T10:00:00'),
-          checkOutTime: new Date('2025-11-05T12:00:00'),
-          duration: 120,
-          wasCompleted: true,
-          createdAt: new Date('2025-11-05T10:00:00'),
-          updatedAt: new Date('2025-11-05T12:00:00'),
-        },
-      ]
-
-      return records.slice(0, limit)
+      return rows.map(mapAttendance)
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -132,40 +154,42 @@ export class StudyHallService implements IStudyHallService {
 
   async getStudentStats(studentId: string): Promise<StudyHallStats> {
     try {
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: studentId },
-      })
+      const resolvedUserId = await resolveStudentUserId(studentId)
 
-      if (!student) {
-        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
-      }
+      const [activeRow, rows] = await Promise.all([
+        prisma.studyHallAttendance.findFirst({
+          where: { studentId: resolvedUserId, checkOutTime: null },
+          orderBy: { checkInTime: 'desc' },
+        }),
+        prisma.studyHallAttendance.findMany({
+          where: { studentId: resolvedUserId },
+          orderBy: { checkInTime: 'desc' },
+          take: 25,
+        }),
+      ])
 
-      // Mock implementation - calculate stats from attendance records
-      const recentSessions = await this.getAttendanceRecords(studentId, 5)
-
-      const totalMinutes = recentSessions.reduce((sum, session) => {
-        return sum + (session.duration || 0)
-      }, 0)
+      const completedSessions = rows.filter((row) => row.checkOutTime !== null)
+      const totalMinutes = completedSessions.reduce(
+        (sum, row) => sum + (row.duration ?? 0),
+        0
+      )
 
       const totalHours = totalMinutes / 60
-      const requiredHours = 10 // Mock required hours per week
+      const requiredHours = DEFAULT_REQUIRED_WEEKLY_HOURS
       const completionPercentage = Math.min((totalHours / requiredHours) * 100, 100)
-      const averageSessionDuration = recentSessions.length > 0
-        ? totalMinutes / recentSessions.length
-        : 0
+      const averageSessionDuration =
+        completedSessions.length > 0 ? totalMinutes / completedSessions.length : 0
 
-      const stats: StudyHallStats = {
-        studentId: studentId,
-        totalHours: totalHours,
-        requiredHours: requiredHours,
-        completionPercentage: completionPercentage,
-        sessionsCount: recentSessions.length,
-        averageSessionDuration: averageSessionDuration,
-        recentSessions: recentSessions,
+      return {
+        studentId,
+        totalHours,
+        requiredHours,
+        completionPercentage,
+        sessionsCount: completedSessions.length,
+        averageSessionDuration,
+        activeSession: activeRow ? mapAttendance(activeRow) : null,
+        recentSessions: rows.slice(0, 5).map(mapAttendance),
       }
-
-      return stats
     } catch (error) {
       if (error instanceof AppError) {
         throw error

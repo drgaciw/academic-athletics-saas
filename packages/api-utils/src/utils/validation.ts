@@ -177,7 +177,11 @@ export function validateRequest<T extends z.ZodTypeAny>(
 
       switch (target) {
         case 'json':
-          data = await c.req.json().catch(() => ({}));
+          try {
+            data = await c.req.json();
+          } catch {
+            throw new ValidationError('Malformed JSON in request body');
+          }
           break;
         case 'query':
           data = c.req.query();

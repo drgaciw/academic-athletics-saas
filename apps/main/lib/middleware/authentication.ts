@@ -32,7 +32,7 @@ export async function validateAuth(request: NextRequest): Promise<RequestContext
   }
 
   // Extract user role from Clerk metadata or default to STUDENT
-  const role = (user.publicMetadata?.role as UserRole) || UserRole.STUDENT;
+  const role = normalizeUserRole(user.publicMetadata?.role);
 
   return {
     userId: user.id,
@@ -41,6 +41,27 @@ export async function validateAuth(request: NextRequest): Promise<RequestContext
     correlationId: generateCorrelationId(),
     timestamp: new Date(),
   };
+}
+
+/**
+ * Normalizes raw role values (including legacy STUDENT_ATHLETE) to UserRole
+ */
+export function normalizeUserRole(rawRole: unknown): UserRole {
+  if (typeof rawRole !== 'string') {
+    return UserRole.STUDENT;
+  }
+
+  const normalized = rawRole.trim().toUpperCase();
+  if (normalized === 'STUDENT_ATHLETE') {
+    return UserRole.STUDENT;
+  }
+
+  const validRoles = Object.values(UserRole) as string[];
+  if (validRoles.includes(normalized)) {
+    return normalized as UserRole;
+  }
+
+  return UserRole.STUDENT;
 }
 
 /**
@@ -79,7 +100,7 @@ export function requireRole(
  * Generates a unique correlation ID for request tracing
  */
 function generateCorrelationId(): string {
-  return `${Date.now()}-${Math.random().toString(36).substring(2, 15)}`;
+  return crypto.randomUUID();
 }
 
 /**

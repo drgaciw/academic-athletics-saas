@@ -60,6 +60,7 @@ export {
   aiRateLimiter,
   getRateLimitStatus,
   MemoryRateLimitStore,
+  type MemoryRateLimitStoreOptions,
   type RateLimitOptions,
   type RateLimitStore,
 } from './middleware/rateLimit'

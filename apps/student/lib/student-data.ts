@@ -57,9 +57,14 @@ type LoadedStudentProfile = NonNullable<LoadedStudent['studentProfile']>;
 export function getDashboardMetrics(studentProfile: LoadedStudentProfile) {
   const latestCompliance = studentProfile.complianceRecords[0];
   const gpa = latestCompliance?.cumulativeGpa ?? studentProfile.gpa ?? 0;
-  const creditsEarned = latestCompliance?.creditHours ?? studentProfile.creditHours ?? 0;
+  const creditsEarned = studentProfile.creditHours ?? latestCompliance?.creditHours ?? 0;
   const totalCredits = DEFAULT_DEGREE_CREDITS;
-  const degreeProgress = totalCredits > 0 ? (creditsEarned / totalCredits) * 100 : 0;
+  const degreeProgress =
+    typeof latestCompliance?.progressPercent === 'number'
+      ? latestCompliance.progressPercent
+      : totalCredits > 0
+        ? (creditsEarned / totalCredits) * 100
+        : 0;
   const eligibilityStatus = mapEligibilityStatus(
     studentProfile.eligibilityStatus,
     latestCompliance?.isEligible

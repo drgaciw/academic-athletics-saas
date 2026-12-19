@@ -1,11 +1,11 @@
-import { eligibilityResponseGuard } from './eligibilityResponseGuard'
+import { eligibilityResponseGuard, normalizeAiRole } from './eligibilityResponseGuard'
 import { loadStudentEligibilityGate, resolveDbUserId } from './studentEligibilityContext'
 
 export async function applyAgentEligibilityGuard(
   content: string,
   options: { userRole?: string; authUserId: string }
 ): Promise<string> {
-  if (options.userRole !== 'STUDENT') {
+  if (normalizeAiRole(options.userRole) !== 'STUDENT') {
     return content
   }
 

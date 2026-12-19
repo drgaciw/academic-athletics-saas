@@ -142,23 +142,34 @@ export class PredictiveAnalyticsService {
       })
     }
 
-    // Attendance (from performance metrics)
-    const recentMetrics = studentData.performanceMetrics.slice(0, 5)
-    const avgAttendance =
-      recentMetrics.reduce((sum: number, m: any) => sum + (m.attendanceRate || 100), 0) /
-      Math.max(recentMetrics.length, 1)
+    // Attendance (from PerformanceMetric rows where metricType === 'ATTENDANCE')
+    const attendanceMetrics = studentData.performanceMetrics
+      .filter((m: any) => m.metricType === 'ATTENDANCE' && typeof m.value === 'number' && Number.isFinite(m.value))
+      .slice(0, 5)
+    if (attendanceMetrics.length > 0) {
+      const avgAttendance =
+        attendanceMetrics.reduce((sum: number, m: any) => sum + m.value, 0) /
+        attendanceMetrics.length
 
-    if (avgAttendance < 80) {
-      factors.push({
-        category: 'attendance',
-        factor: 'Low class attendance',
-        impact: 0.7,
-        trend: avgAttendance < 70 ? 'declining' : 'stable',
-      })
+      if (avgAttendance < 80) {
+        factors.push({
+          category: 'attendance',
+          factor: 'Low class attendance',
+          impact: 0.7,
+          trend: avgAttendance < 70 ? 'declining' : 'stable',
+        })
+      }
     }
 
     // Compliance status
-    if (studentData.eligibilityStatus === 'AT_RISK') {
+    if (studentData.eligibilityStatus === 'INELIGIBLE') {
+      factors.push({
+        category: 'compliance',
+        factor: 'Student ineligible',
+        impact: 0.95,
+        trend: 'declining',
+      })
+    } else if (studentData.eligibilityStatus === 'AT_RISK') {
       factors.push({
         category: 'compliance',
         factor: 'Eligibility at risk',
@@ -177,10 +188,14 @@ export class PredictiveAnalyticsService {
       })
     }
 
-    // Progress reports
-    const negativeReports = studentData.progressReports.filter(
-      (r: any) => r.status === 'NEEDS_IMPROVEMENT' || r.status === 'FAILING'
-    )
+    // Progress reports (ProgressReport uses concerns[] and currentGrade)
+    const failingGradePattern = /^(D[+-]?|F[+-]?|U|FAIL|FAILING|UNSATISFACTORY)$/i
+    const negativeReports = studentData.progressReports.filter((r: any) => {
+      const hasConcerns = Array.isArray(r.concerns) && r.concerns.length > 0
+      const grade = typeof r.currentGrade === 'string' ? r.currentGrade.trim() : ''
+      const hasFailingGrade = grade.length > 0 && failingGradePattern.test(grade)
+      return hasConcerns || hasFailingGrade
+    })
     if (negativeReports.length > 0) {
       factors.push({
         category: 'academic',

@@ -29,6 +29,20 @@ export interface RateLimitStore {
   getTimeUntilReset(key: string): Promise<number>
 }
 
+export interface MemoryRateLimitStoreOptions {
+  /**
+   * Maximum number of keys tracked in memory before sweeping/evicting oldest entries.
+   * @default 10000
+   */
+  maxEntries?: number
+
+  /**
+   * Interval in milliseconds for periodic expired-entry cleanup.
+   * @default Math.max(windowMs, 60000)
+   */
+  cleanupIntervalMs?: number
+}
+
 /**
  * In-memory rate limit store
  * Simple implementation for development and single-instance deployments
@@ -36,14 +50,41 @@ export interface RateLimitStore {
  */
 export class MemoryRateLimitStore implements RateLimitStore {
   private store: Map<string, { count: number; resetAt: number }> = new Map()
+  private maxEntries: number
+  private cleanupTimer?: ReturnType<typeof setInterval>
 
-  constructor(private windowMs: number) {}
+  constructor(private windowMs: number, options: MemoryRateLimitStoreOptions = {}) {
+    this.maxEntries = options.maxEntries ?? 10_000
+    const cleanupIntervalMs = options.cleanupIntervalMs ?? Math.max(windowMs, 60_000)
+    this.cleanupTimer = setInterval(() => this.cleanup(), cleanupIntervalMs)
+    this.cleanupTimer.unref?.()
+  }
+
+  private ensureCapacity(key: string): void {
+    if (this.store.has(key) || this.store.size < this.maxEntries) {
+      return
+    }
+
+    // Sweep expired entries first
+    this.cleanup()
+
+    // Evict oldest entries if still at capacity
+    while (this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value
+      if (oldestKey === undefined) break
+      this.store.delete(oldestKey)
+    }
+  }
 
   async increment(key: string): Promise<number> {
     const now = Date.now()
     const record = this.store.get(key)
 
     if (!record || now > record.resetAt) {
+      if (record) {
+        this.store.delete(key)
+      }
+      this.ensureCapacity(key)
       // Create new record or reset expired one
       this.store.set(key, {
         count: 1,
@@ -62,6 +103,9 @@ export class MemoryRateLimitStore implements RateLimitStore {
     const record = this.store.get(key)
 
     if (!record || now > record.resetAt) {
+      if (record) {
+        this.store.delete(key)
+      }
       return 0
     }
 
@@ -77,6 +121,9 @@ export class MemoryRateLimitStore implements RateLimitStore {
     const record = this.store.get(key)
 
     if (!record || now > record.resetAt) {
+      if (record) {
+        this.store.delete(key)
+      }
       return 0
     }
 
@@ -93,6 +140,17 @@ export class MemoryRateLimitStore implements RateLimitStore {
         this.store.delete(key)
       }
     }
+  }
+
+  /**
+   * Stop periodic cleanup timer and release stored entries
+   */
+  destroy(): void {
+    if (this.cleanupTimer !== undefined) {
+      clearInterval(this.cleanupTimer)
+      this.cleanupTimer = undefined
+    }
+    this.store.clear()
   }
 }
 
@@ -156,39 +214,56 @@ export interface RateLimitOptions {
    * Custom message when rate limit is exceeded
    */
   message?: string
+
+  /**
+   * Trust proxy headers (X-Forwarded-For / X-Real-IP) when deriving client IP.
+   * Defaults to true only when VERCEL env is set, false otherwise.
+   */
+  trustProxy?: boolean
 }
 
 /**
- * Default key generator - uses user ID if authenticated, otherwise IP address
+ * Default key generator - uses user ID if authenticated, otherwise client IP
  */
-function defaultKeyGenerator(c: any): string {
+function defaultKeyGenerator(c: any, trustProxy: boolean): string {
   const user = getOptionalUser(c)
   if (user) {
     return `user:${user.userId}`
   }
 
-  // Try to get IP from various headers
-  const forwarded = c.req.header('x-forwarded-for')
-  if (forwarded) {
-    return `ip:${forwarded.split(',')[0].trim()}`
+  if (trustProxy) {
+    const forwarded = c.req.header('x-forwarded-for')
+    if (forwarded) {
+      return `ip:${forwarded.split(',')[0].trim()}`
+    }
+
+    const realIp = c.req.header('x-real-ip')
+    if (realIp) {
+      return `ip:${realIp}`
+    }
+  } else {
+    const remoteAddress = c.env?.incoming?.socket?.remoteAddress
+    if (typeof remoteAddress === 'string' && remoteAddress.length > 0) {
+      return `ip:${remoteAddress}`
+    }
   }
 
-  const realIp = c.req.header('x-real-ip')
-  if (realIp) {
-    return `ip:${realIp}`
-  }
-
-  // Fallback to a generic key (not ideal for production)
+  // Fallback to a generic key when proxy headers are untrusted or unavailable
   return 'ip:unknown'
 }
 
 /**
  * Default handler for rate limit exceeded
  */
-function defaultLimitExceededHandler(c: any, retryAfter: number): Response {
+function defaultLimitExceededHandler(
+  c: any,
+  retryAfter: number,
+  message?: string
+): Response {
+  const retryAfterSeconds = Math.max(1, Math.ceil(retryAfter / 1000))
   const error = new AuthError(
-    AuthErrorCode.INSUFFICIENT_PERMISSIONS,
-    'Too many requests. Please try again later.',
+    AuthErrorCode.RATE_LIMIT_EXCEEDED,
+    message || 'Too many requests. Please try again later.',
     429
   )
 
@@ -197,12 +272,12 @@ function defaultLimitExceededHandler(c: any, retryAfter: number): Response {
       error: {
         code: error.code,
         message: error.message,
-        retryAfter: Math.ceil(retryAfter / 1000), // Convert to seconds
+        retryAfter: retryAfterSeconds,
       },
     },
     429,
     {
-      'Retry-After': Math.ceil(retryAfter / 1000).toString(),
+      'Retry-After': retryAfterSeconds.toString(),
     }
   )
 }
@@ -246,12 +321,18 @@ export function rateLimitMiddleware(
     maxAdmin = 1000,
     maxAuthenticated = 200,
     store = new MemoryRateLimitStore(windowMs),
-    keyGenerator = defaultKeyGenerator,
-    onLimitExceeded = defaultLimitExceededHandler,
+    keyGenerator,
+    onLimitExceeded,
     skip,
     includeHeaders = true,
     message,
+    trustProxy = process.env.VERCEL === '1' || process.env.VERCEL === 'true',
   } = options
+
+  const resolveKey = keyGenerator ?? ((c: any) => defaultKeyGenerator(c, trustProxy))
+  const handleLimitExceeded =
+    onLimitExceeded ??
+    ((c: any, retryAfter: number) => defaultLimitExceededHandler(c, retryAfter, message))
 
   return async (c, next) => {
     // Check if request should skip rate limiting
@@ -260,7 +341,7 @@ export function rateLimitMiddleware(
     }
 
     // Generate rate limit key
-    const key = keyGenerator(c)
+    const key = resolveKey(c)
 
     // Determine max requests based on user role
     const user = getOptionalUser(c)
@@ -289,7 +370,7 @@ export function rateLimitMiddleware(
 
     // Check if limit exceeded
     if (currentCount > maxRequests) {
-      return onLimitExceeded(c, timeUntilReset)
+      return handleLimitExceeded(c, timeUntilReset)
     }
 
     await next()

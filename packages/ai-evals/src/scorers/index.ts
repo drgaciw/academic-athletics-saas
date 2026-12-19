@@ -51,6 +51,7 @@ export { LLMJudgeScorer, llmJudge, CommonRubrics } from './llm-judge';
 export {
   JevScorer,
   jevScore,
+  resolveWireModel,
   buildJevPayload,
   normalizeJevResponse,
   JevDoDRubrics,

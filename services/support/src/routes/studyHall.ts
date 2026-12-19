@@ -1,9 +1,12 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { validateRequest } from '../middleware/validation'
-import { studyHallCheckInSchema } from '../types'
+import { validateRequest, validateQuery } from '../middleware/validation'
+import {
+  studyHallCheckInSchema,
+  studyHallCheckOutSchema,
+  studyHallAttendanceQuerySchema,
+} from '../types'
 import { studyHallService } from '../services/studyHallService'
-import { AppError } from '../middleware/errorHandler'
 import { assertStudentProfileAccess } from '../middleware/studentAccess'
 
 const studyHall = new Hono()
@@ -22,16 +25,10 @@ studyHall.post('/checkin', validateRequest(studyHallCheckInSchema), async (c) =>
 })
 
 // POST /api/support/study-hall/checkout - Check out from study hall
-studyHall.post('/checkout', async (c) => {
-  const { attendanceId, studentId } = await c.req.json()
-
-  if (!attendanceId || !studentId) {
-    throw new AppError(
-      400,
-      'MISSING_PARAMETERS',
-      'attendanceId and studentId are required'
-    )
-  }
+studyHall.post('/checkout', validateRequest(studyHallCheckOutSchema), async (c) => {
+  const { attendanceId, studentId } = c.get('validatedData') as z.infer<
+    typeof studyHallCheckOutSchema
+  >
 
   await assertStudentProfileAccess(c, studentId)
   const attendance = await studyHallService.checkOut(attendanceId, studentId)
@@ -44,18 +41,24 @@ studyHall.post('/checkout', async (c) => {
 })
 
 // GET /api/support/study-hall/attendance/:studentId - Get attendance records
-studyHall.get('/attendance/:studentId', async (c) => {
-  const studentId = c.req.param('studentId')
-  await assertStudentProfileAccess(c, studentId)
-  const limit = c.req.query('limit') ? parseInt(c.req.query('limit')!) : 10
+studyHall.get(
+  '/attendance/:studentId',
+  validateQuery(studyHallAttendanceQuerySchema),
+  async (c) => {
+    const studentId = c.req.param('studentId')
+    await assertStudentProfileAccess(c, studentId)
+    const { limit = 10 } = c.get('validatedQuery') as z.infer<
+      typeof studyHallAttendanceQuerySchema
+    >
 
-  const records = await studyHallService.getAttendanceRecords(studentId, limit)
+    const records = await studyHallService.getAttendanceRecords(studentId, limit)
 
-  return c.json({
-    records,
-    count: records.length,
-  })
-})
+    return c.json({
+      records,
+      count: records.length,
+    })
+  }
+)
 
 // GET /api/support/study-hall/stats/:studentId - Get student stats
 studyHall.get('/stats/:studentId', async (c) => {

@@ -2,7 +2,7 @@
 import { prisma } from '@aah/database'
 import { ProgressReportData } from '../types'
 import { sendProgressReportNotification } from '../lib/pusher'
-import { generateAlertsForStudent } from './alertEngine'
+import { createAlert, generateAlertsForStudent } from './alertEngine'
 
 export async function submitProgressReport(data: ProgressReportData) {
   // Create progress report
@@ -32,9 +32,22 @@ export async function submitProgressReport(data: ProgressReportData) {
     concerns: report.concerns ?? [],
   })
 
-  // Generate alerts if there are concerns
+  // Generate and persist alerts if there are concerns
   if (data.concerns.length > 0) {
-    await generateAlertsForStudent(data.studentId)
+    const generated = await generateAlertsForStudent(data.studentId)
+    for (const alert of generated) {
+      const existing = await prisma.alert.findFirst({
+        where: {
+          studentId: data.studentId,
+          alertType: alert.alertType,
+          status: 'ACTIVE',
+        },
+        select: { id: true },
+      })
+      if (!existing) {
+        await createAlert(alert)
+      }
+    }
   }
 
   return report

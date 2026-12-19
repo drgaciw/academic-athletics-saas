@@ -17,6 +17,7 @@ import {
   type Course,
   type ScheduleConstraints,
 } from "../services/scheduling-engine";
+import { assertCanAccessStudentAdvising } from "../middleware/studentAccess";
 
 const routes = new Hono();
 
@@ -39,7 +40,7 @@ const scheduleSchema = z.object({
  * Generate optimized course schedule
  */
 routes.post("/schedule", validateRequest(scheduleSchema, "json"), async (c) => {
-  const _currentUser = getUser(c);
+  const currentUser = getUser(c);
   const correlationId = c.get("correlationId");
   const data = getValidated<z.infer<typeof scheduleSchema>>(c, "json");
 
@@ -50,6 +51,8 @@ routes.post("/schedule", validateRequest(scheduleSchema, "json"), async (c) => {
       "You do not have permission to generate schedules",
     );
   }
+
+  assertCanAccessStudentAdvising(currentUser, data.studentId);
 
   // Mock course data (in production, fetch from database)
   const courses: Course[] = data.courseIds.map((id, idx) => ({

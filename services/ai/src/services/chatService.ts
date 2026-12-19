@@ -5,11 +5,20 @@ import { prisma } from '@aah/database'
 import { AIMessage, AIModel } from '../types'
 import { AI_CONFIG, calculateCost } from '../config'
 import { countMessageTokens, optimizeMessages } from '../utils/tokens'
-import { sanitizeInput, sanitizeOutput, encryptConversation } from '../utils/security'
+import { sanitizeInput, sanitizeOutput, encryptConversation, decryptConversation } from '../utils/security'
 import { ragPipeline } from './ragPipeline'
 import { isEligibilityIntent } from './eligibilityIntent'
-import { eligibilityResponseGuard } from './eligibilityResponseGuard'
+import { eligibilityResponseGuard, normalizeAiRole } from './eligibilityResponseGuard'
 import { loadStudentEligibilityGate, resolveDbUserId } from './studentEligibilityContext'
+
+export class UserNotFoundError extends Error {
+  public readonly statusCode = 404
+  public readonly code = 'USER_NOT_FOUND'
+  constructor(userId: string) {
+    super(`User not found: ${userId}`)
+    this.name = 'UserNotFoundError'
+  }
+}
 
 export class ChatService {
   /**
@@ -26,10 +35,19 @@ export class ChatService {
       }
     }
 
+    let resolvedUserId = userId
+    if (typeof (prisma as unknown as { user?: { findUnique?: unknown } }).user?.findUnique === 'function') {
+      const dbUserId = await resolveDbUserId(userId)
+      if (!dbUserId) {
+        throw new UserNotFoundError(userId)
+      }
+      resolvedUserId = dbUserId
+    }
+
     // Create new conversation
     const conversation = await prisma.conversation.create({
       data: {
-        userId,
+        userId: resolvedUserId,
         status: 'active',
       },
     })
@@ -67,7 +85,7 @@ export class ChatService {
     return messages.reverse().map((msg) => ({
       role: msg.role as AIMessage['role'],
       content: AI_CONFIG.security.encryptConversations
-        ? sanitizeOutput(msg.content)
+        ? sanitizeOutput(decryptConversation(msg.content))
         : msg.content,
     }))
   }
@@ -243,21 +261,31 @@ export class ChatService {
       correlationId?: string
     } = {}
   ) {
+    // Validate raw message length before sanitizeInput truncates to 10000
+    if (message.trim().length > AI_CONFIG.security.maxMessageLength) {
+      throw new Error(
+        `Message too long. Maximum ${AI_CONFIG.security.maxMessageLength} characters.`
+      )
+    }
+
     // Sanitize input
     const sanitizedMessage = sanitizeInput(message)
 
-    // Validate message length
+    // Validate sanitized message length
     if (sanitizedMessage.length > AI_CONFIG.security.maxMessageLength) {
       throw new Error(
         `Message too long. Maximum ${AI_CONFIG.security.maxMessageLength} characters.`
       )
     }
 
+    const normalizedRole = normalizeAiRole(options.userRole)
+    const isStudent = normalizedRole === 'STUDENT'
+
     const dbUserId = await resolveDbUserId(userId)
     const effectiveUserId = dbUserId ?? userId
 
     const gate =
-      dbUserId && options.userRole === 'STUDENT'
+      dbUserId && isStudent
         ? await loadStudentEligibilityGate(dbUserId)
         : { hasRecordedComplianceReview: false, snapshotLines: [] as string[] }
 
@@ -268,7 +296,7 @@ export class ChatService {
     const history = await this.getConversationHistory(effectiveUserId, conversationId, 20)
 
     let systemContent = options.systemPrompt || AI_CONFIG.systemPrompts.default
-    if (options.userRole === 'STUDENT' && isEligibilityIntent(sanitizedMessage)) {
+    if (isStudent && isEligibilityIntent(sanitizedMessage)) {
       systemContent = `${systemContent}\n\n${AI_CONFIG.systemPrompts.studentEligibilityPreliminary}\n\nStudent snapshot (non-authoritative):\n${gate.snapshotLines.join('\n')}`
     }
 
@@ -297,8 +325,7 @@ export class ChatService {
       await this.updateConversationTitle(conversationId, sanitizedMessage)
     }
 
-    const studentEligibilityRagHint =
-      options.userRole === 'STUDENT' && isEligibilityIntent(sanitizedMessage)
+    const studentEligibilityRagHint = isStudent && isEligibilityIntent(sanitizedMessage)
     await this.attachRagContext(
       optimizedMessages,
       sanitizedMessage,
@@ -311,7 +338,7 @@ export class ChatService {
     const modelProvider = this.getModelProvider(model)
 
     // All STUDENT traffic: full response + guard before any bytes hit the client (PRD v2.2 / no live token leak).
-    const bufferStudentResponse = options.userRole === 'STUDENT'
+    const bufferStudentResponse = isStudent
 
     if (bufferStudentResponse) {
       const temperature =
@@ -415,14 +442,31 @@ export class ChatService {
     }
     cost: number
   }> {
+    // Validate raw message length before sanitizeInput truncates to 10000 (parity with chat())
+    if (message.trim().length > AI_CONFIG.security.maxMessageLength) {
+      throw new Error(
+        `Message too long. Maximum ${AI_CONFIG.security.maxMessageLength} characters.`
+      )
+    }
+
     // Sanitize input
     const sanitizedMessage = sanitizeInput(message)
+
+    // Validate message length (parity with chat())
+    if (sanitizedMessage.length > AI_CONFIG.security.maxMessageLength) {
+      throw new Error(
+        `Message too long. Maximum ${AI_CONFIG.security.maxMessageLength} characters.`
+      )
+    }
+
+    const normalizedRole = normalizeAiRole(options.userRole)
+    const isStudent = normalizedRole === 'STUDENT'
 
     const dbUserId = await resolveDbUserId(userId)
     const effectiveUserId = dbUserId ?? userId
 
     const gate =
-      dbUserId && options.userRole === 'STUDENT'
+      dbUserId && isStudent
         ? await loadStudentEligibilityGate(dbUserId)
         : { hasRecordedComplianceReview: false, snapshotLines: [] as string[] }
 
@@ -433,7 +477,7 @@ export class ChatService {
     const history = await this.getConversationHistory(effectiveUserId, conversationId, 20)
 
     let systemContent = options.systemPrompt || AI_CONFIG.systemPrompts.default
-    if (options.userRole === 'STUDENT' && isEligibilityIntent(sanitizedMessage)) {
+    if (isStudent && isEligibilityIntent(sanitizedMessage)) {
       systemContent = `${systemContent}\n\n${AI_CONFIG.systemPrompts.studentEligibilityPreliminary}\n\nStudent snapshot (non-authoritative):\n${gate.snapshotLines.join('\n')}`
     }
 
@@ -453,10 +497,16 @@ export class ChatService {
     const optimizedMessages = optimizeMessages(messages, maxTokens * 0.8, model) as AIMessage[]
 
     // Save user message
-    await this.saveMessage(conversationId, 'user', sanitizedMessage)
+    await this.saveMessage(conversationId, 'user', sanitizedMessage, {
+      tokenCount: countMessageTokens([{ role: 'user', content: sanitizedMessage }], model),
+    })
 
-    const studentEligibilityRagHint =
-      options.userRole === 'STUDENT' && isEligibilityIntent(sanitizedMessage)
+    // Update conversation title if this is the first message (parity with chat())
+    if (history.length === 0) {
+      await this.updateConversationTitle(conversationId, sanitizedMessage)
+    }
+
+    const studentEligibilityRagHint = isStudent && isEligibilityIntent(sanitizedMessage)
     await this.attachRagContext(
       optimizedMessages,
       sanitizedMessage,
@@ -469,7 +519,7 @@ export class ChatService {
     const modelProvider = this.getModelProvider(model)
 
     const temperature =
-      options.userRole === 'STUDENT' && isEligibilityIntent(sanitizedMessage)
+      isStudent && isEligibilityIntent(sanitizedMessage)
         ? options.temperature ?? 0.45
         : options.temperature || 0.7
 
@@ -482,7 +532,7 @@ export class ChatService {
     })
 
     let response = result.text
-    if (options.userRole === 'STUDENT') {
+    if (isStudent) {
       const guarded = eligibilityResponseGuard(response, {
         userRole: 'STUDENT',
         hasRecordedComplianceReview: gate.hasRecordedComplianceReview,

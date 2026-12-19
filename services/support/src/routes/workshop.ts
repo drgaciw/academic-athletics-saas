@@ -1,9 +1,11 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { validateRequest } from '../middleware/validation'
-import { workshopRegistrationSchema } from '../types'
+import {
+  workshopRegistrationSchema,
+  cancelWorkshopRegistrationSchema,
+} from '../types'
 import { workshopService } from '../services/workshopService'
-import { AppError } from '../middleware/errorHandler'
 import { assertStudentProfileAccess } from '../middleware/studentAccess'
 
 const workshop = new Hono()
@@ -22,22 +24,24 @@ workshop.post('/register', validateRequest(workshopRegistrationSchema), async (c
 })
 
 // DELETE /api/support/workshop/:registrationId - Cancel workshop registration
-workshop.delete('/:registrationId', async (c) => {
-  const registrationId = c.req.param('registrationId')
-  const { studentId } = await c.req.json()
+workshop.delete(
+  '/:registrationId',
+  validateRequest(cancelWorkshopRegistrationSchema),
+  async (c) => {
+    const registrationId = c.req.param('registrationId')
+    const { studentId } = c.get('validatedData') as z.infer<
+      typeof cancelWorkshopRegistrationSchema
+    >
 
-  if (!studentId) {
-    throw new AppError(400, 'MISSING_STUDENT_ID', 'studentId is required')
+    await assertStudentProfileAccess(c, studentId)
+    const registration = await workshopService.cancelRegistration(registrationId, studentId)
+
+    return c.json({
+      message: 'Workshop registration cancelled successfully',
+      registration,
+    })
   }
-
-  await assertStudentProfileAccess(c, studentId)
-  const registration = await workshopService.cancelRegistration(registrationId, studentId)
-
-  return c.json({
-    message: 'Workshop registration cancelled successfully',
-    registration,
-  })
-})
+)
 
 // GET /api/support/workshop/available - Get available workshops
 workshop.get('/available', async (c) => {

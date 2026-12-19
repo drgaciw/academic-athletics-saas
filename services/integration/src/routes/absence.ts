@@ -75,6 +75,7 @@ app.post('/', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Absence notification route error:', error);
     return c.json(
       {
@@ -145,6 +146,7 @@ app.post('/bulk', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Bulk absence notification error:', error);
     return c.json(
       {
@@ -230,6 +232,7 @@ app.post('/travel', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Travel notification route error:', error);
     return c.json(
       {

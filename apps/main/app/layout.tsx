@@ -2,6 +2,7 @@ import { type Metadata } from 'next'
 import Link from 'next/link'
 import { Inter, Lexend } from 'next/font/google'
 import { ClerkProvider } from '@clerk/nextjs'
+import { ToastProvider } from '@aah/ui'
 import { AuthHeader } from '../components/auth-header'
 
 import './globals.css'
@@ -114,6 +115,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <main id="main-content" className="flex-1">
             {children}
           </main>
+          <ToastProvider />
         </body>
       </html>
     </ClerkProvider>

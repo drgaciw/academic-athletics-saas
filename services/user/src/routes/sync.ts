@@ -4,12 +4,14 @@
  */
 
 import { Hono } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { verifyWebhook } from '@clerk/backend/webhooks'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   successResponse,
   errorResponse,
+  getStatusCode,
   ServerError,
   AuthError,
 } from '@aah/api-utils'
@@ -181,7 +183,10 @@ sync.post('/sync-clerk', async (c) => {
 
   } catch (error) {
     console.error('Webhook processing error:', error)
-    return c.json(errorResponse(error, correlationId, c.req.path), 500)
+    return c.json(
+      errorResponse(error, correlationId, c.req.path),
+      getStatusCode(error) as ContentfulStatusCode
+    )
   }
 })
 

@@ -52,21 +52,36 @@ export async function POST(req: NextRequest) {
   const correlationId = crypto.randomUUID();
   const serviceUrl = getAiServiceUrl();
 
-  const response = await fetch(`${serviceUrl}/api/ai/chat`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-User-Id': userId,
-      'X-User-Role': role,
-      'X-Correlation-Id': correlationId,
-    },
-    body: JSON.stringify({
-      message,
-      userId,
-      conversationId: body.conversationId,
-      stream: false,
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${serviceUrl}/api/ai/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-User-Id': userId,
+        'X-User-Role': role,
+        'X-Correlation-Id': correlationId,
+      },
+      body: JSON.stringify({
+        message,
+        userId,
+        conversationId: body.conversationId,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+    return NextResponse.json(
+      {
+        error: {
+          code: isTimeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+          message: isTimeout ? 'AI service timed out' : 'AI service is currently unavailable',
+        },
+      },
+      { status: isTimeout ? 504 : 502, headers: { 'X-Request-Id': correlationId } }
+    );
+  }
 
   let data: unknown = null;
   try {

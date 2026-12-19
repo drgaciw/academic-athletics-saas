@@ -1,11 +1,13 @@
 /**
  * Base Service Client
- * Provides HTTP client with retry logic, timeout, and error handling
+ * Provides HTTP client with retry logic, timeout, SSRF/header hardening, and error handling
  */
 
 import { RequestContext } from '../types/services';
 import { logServiceCall, logServiceResponse } from '../middleware/logging';
 import { ServiceError } from '../middleware/errorHandler';
+
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export interface ServiceConfig {
   baseUrl: string;
@@ -15,7 +17,7 @@ export interface ServiceConfig {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'HEAD' | 'OPTIONS' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   headers?: Record<string, string>;
   body?: any;
   timeout?: number;
@@ -41,17 +43,48 @@ export class ServiceClient {
   }
 
   /**
-   * Makes HTTP request with retry logic
+   * Resolves endpoint against baseUrl and verifies same-origin to prevent SSRF
+   */
+  private resolveSameOriginUrl(endpoint: string): string {
+    let base: URL;
+    let target: URL;
+    try {
+      base = new URL(this.config.baseUrl);
+      target = new URL(endpoint, base);
+    } catch {
+      throw new ServiceError(
+        `${this.serviceName} invalid request URL`,
+        400,
+        this.serviceName
+      );
+    }
+
+    if (target.origin !== base.origin) {
+      throw new ServiceError(
+        `${this.serviceName} cross-origin request blocked`,
+        400,
+        this.serviceName
+      );
+    }
+
+    return target.toString();
+  }
+
+  /**
+   * Makes HTTP request with retry logic for idempotent methods only
    */
   async request<T = any>(
     endpoint: string,
     options: RequestOptions = {},
     context?: RequestContext
   ): Promise<T> {
-    const url = `${this.config.baseUrl}${endpoint}`;
+    const url = this.resolveSameOriginUrl(endpoint);
     const method = options.method || 'GET';
     const timeout = options.timeout || this.config.timeout;
-    const maxRetries = options.retries ?? this.config.retries;
+    const isIdempotent = IDEMPOTENT_METHODS.has(method);
+    const maxRetries = isIdempotent
+      ? (options.retries ?? this.config.retries)
+      : 0;
 
     logServiceCall(this.serviceName, endpoint, method, context);
 
@@ -59,30 +92,31 @@ export class ServiceClient {
     const startTime = Date.now();
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeout);
+
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeout);
+        // Normalize headers with Headers to prevent case-spoofed overrides
+        const headers = new Headers(options.headers);
+        if (!headers.has('content-type')) {
+          headers.set('Content-Type', 'application/json');
+        }
+        headers.set('X-Service-Name', this.serviceName);
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'X-Service-Name': this.serviceName,
-          ...options.headers,
-        };
-
-        // Add correlation ID if context provided
+        // Always overwrite trusted identity/correlation headers when context is provided
         if (context) {
-          headers['X-Correlation-Id'] = context.correlationId;
-          headers['X-User-Id'] = context.userId;
+          headers.set('X-Correlation-Id', context.correlationId);
+          headers.set('X-User-Id', context.userId);
+          headers.set('X-User-Role', context.role);
         }
 
         const response = await fetch(url, {
           method,
           headers,
-          body: options.body ? JSON.stringify(options.body) : undefined,
+          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
           signal: controller.signal,
+          redirect: 'manual',
         });
-
-        clearTimeout(timeoutId);
 
         const duration = Date.now() - startTime;
         logServiceResponse(this.serviceName, response.status, duration, context);
@@ -115,19 +149,24 @@ export class ServiceClient {
           throw error;
         }
 
-        // Don't retry on abort errors (timeout)
-        if (error instanceof Error && error.name === 'AbortError') {
+        // Don't retry on timeout/abort errors
+        if (
+          error instanceof Error &&
+          (error.name === 'AbortError' || error.name === 'TimeoutError')
+        ) {
           throw new ServiceError(
             `${this.serviceName} request timeout after ${timeout}ms`,
-            408,
+            504,
             this.serviceName
           );
         }
 
-        // Wait before retry
+        // Wait before retry (only reached for idempotent methods with remaining attempts)
         if (attempt < maxRetries) {
           await this.delay(this.config.retryDelay * Math.pow(2, attempt));
         }
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
@@ -219,9 +258,10 @@ export class ServiceClient {
    */
   async healthCheck(): Promise<{ status: 'healthy' | 'unhealthy' }> {
     try {
-      const response = await fetch(`${this.config.baseUrl}/health`, {
+      const response = await fetch(this.resolveSameOriginUrl('/health'), {
         method: 'GET',
         signal: AbortSignal.timeout(5000),
+        redirect: 'manual',
       });
 
       return {
@@ -259,9 +299,9 @@ export function getServiceUrl(serviceName: string): string {
  */
 function getDefaultPort(serviceName: string): number {
   const ports: Record<string, number> = {
-    user: 3001,
-    compliance: 3002,
-    advising: 3003,
+    user: 3011,
+    advising: 3012,
+    compliance: 3003,
     monitoring: 3004,
     support: 3005,
     integration: 3006,

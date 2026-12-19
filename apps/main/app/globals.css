@@ -2,7 +2,7 @@
 
 @source "../app/**/*.{js,ts,jsx,tsx,mdx}";
 @source "../components/**/*.{js,ts,jsx,tsx,mdx}";
-@source "../../packages/ui/**/*.{js,ts,jsx,tsx,mdx}";
+@source "../../../packages/ui/**/*.{js,ts,jsx,tsx,mdx}";
 
 @theme {
   --color-border: hsl(var(--border));
@@ -31,6 +31,16 @@
   --color-background-dark: #151121;
   --color-neutral-light: #f5f5f5;
   --color-error: #dc2626;
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-accent: var(--brand-accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-status-eligible: var(--eligible);
+  --color-status-at-risk: var(--at-risk);
+  --color-status-ineligible: var(--ineligible);
+  --color-status-pending-review: var(--pending-review);
   --font-sans: var(--font-inter), sans-serif;
   --font-display: var(--font-lexend), sans-serif;
 }

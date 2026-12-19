@@ -6,6 +6,7 @@
 import { Hono } from "hono";
 import { getUser, checkPermission } from "@aah/auth";
 import { successResponse, ForbiddenError } from "@aah/api-utils";
+import { assertCanAccessStudentAdvising } from "../middleware/studentAccess";
 
 const routes = new Hono();
 
@@ -15,7 +16,7 @@ const routes = new Hono();
  */
 routes.get("/degree-progress/:id", async (c) => {
   const studentId = c.req.param("id");
-  const _currentUser = getUser(c);
+  const currentUser = getUser(c);
   const correlationId = c.get("correlationId") as string | undefined;
 
   try {
@@ -25,6 +26,8 @@ routes.get("/degree-progress/:id", async (c) => {
       "You do not have permission to view degree progress",
     );
   }
+
+  assertCanAccessStudentAdvising(currentUser, studentId);
 
   // Mock response (fetch from database in production)
   return c.json(

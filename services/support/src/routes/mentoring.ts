@@ -1,9 +1,12 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { validateRequest } from '../middleware/validation'
-import { scheduleMentoringSessionSchema } from '../types'
+import { validateRequest, validateQuery } from '../middleware/validation'
+import {
+  mentorMatchesQuerySchema,
+  scheduleMentoringSessionSchema,
+  cancelMentoringSessionSchema,
+} from '../types'
 import { mentoringService } from '../services/mentoringService'
-import { AppError } from '../middleware/errorHandler'
 import { assertStudentProfileAccess } from '../middleware/studentAccess'
 
 const mentoring = new Hono()
@@ -22,12 +25,8 @@ mentoring.get('/matches/:studentId', async (c) => {
 })
 
 // GET /api/support/mentoring/matches - Alternative endpoint without param
-mentoring.get('/matches', async (c) => {
-  const studentId = c.req.query('studentId')
-
-  if (!studentId) {
-    throw new AppError(400, 'MISSING_STUDENT_ID', 'studentId query parameter is required')
-  }
+mentoring.get('/matches', validateQuery(mentorMatchesQuerySchema), async (c) => {
+  const { studentId } = c.get('validatedQuery') as z.infer<typeof mentorMatchesQuerySchema>
 
   await assertStudentProfileAccess(c, studentId)
   const matches = await mentoringService.getMentorMatches(studentId)
@@ -40,7 +39,9 @@ mentoring.get('/matches', async (c) => {
 
 // POST /api/support/mentoring/session - Schedule a mentoring session
 mentoring.post('/session', validateRequest(scheduleMentoringSessionSchema), async (c) => {
-  const validatedData = c.get('validatedData') as z.infer<typeof scheduleMentoringSessionSchema>
+  const validatedData = c.get('validatedData') as z.infer<
+    typeof scheduleMentoringSessionSchema
+  >
   await assertStudentProfileAccess(c, validatedData.menteeId)
 
   const session = await mentoringService.scheduleSession(validatedData)
@@ -52,23 +53,25 @@ mentoring.post('/session', validateRequest(scheduleMentoringSessionSchema), asyn
 })
 
 // DELETE /api/support/mentoring/session/:sessionId - Cancel a mentoring session
-mentoring.delete('/session/:sessionId', async (c) => {
-  const sessionId = c.req.param('sessionId')
-  const { userId } = await c.req.json()
+mentoring.delete(
+  '/session/:sessionId',
+  validateRequest(cancelMentoringSessionSchema),
+  async (c) => {
+    const sessionId = c.req.param('sessionId')
+    const { userId } = c.get('validatedData') as z.infer<
+      typeof cancelMentoringSessionSchema
+    >
 
-  if (!userId) {
-    throw new AppError(400, 'MISSING_USER_ID', 'userId is required')
+    // API historically names this userId; values are studentProfile ids (see menteeId).
+    await assertStudentProfileAccess(c, userId)
+    const session = await mentoringService.cancelSession(sessionId, userId)
+
+    return c.json({
+      message: 'Mentoring session cancelled successfully',
+      session,
+    })
   }
-
-  // API historically names this userId; values are studentProfile ids (see menteeId).
-  await assertStudentProfileAccess(c, userId)
-  const session = await mentoringService.cancelSession(sessionId, userId)
-
-  return c.json({
-    message: 'Mentoring session cancelled successfully',
-    session,
-  })
-})
+)
 
 // GET /api/support/mentoring/sessions/:userId - Get mentoring sessions for a user
 mentoring.get('/sessions/:userId', async (c) => {

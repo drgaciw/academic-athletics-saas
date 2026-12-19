@@ -9,6 +9,7 @@ import {
   mergeScheduleEvents,
   type CourseSectionInput,
 } from '@/lib/schedule-utils'
+import { detectScheduleConflicts, generateICalContent } from '@/lib/schedule-export'
 import type { ScheduleEvent } from '@/components/week-schedule-list'
 
 interface ScheduleCalendarViewProps {
@@ -31,7 +32,9 @@ function scheduleEventsToCalendarEvents(events: ScheduleEvent[]): CalendarEvent[
 function coursesToEvents(courses: CourseSectionInput[], athleticSchedule?: unknown): CalendarEvent[] {
   const classEvents = buildClassScheduleEvents(courses)
   const athleticEvents = buildAthleticScheduleEvents(athleticSchedule)
-  return scheduleEventsToCalendarEvents(mergeScheduleEvents(classEvents, athleticEvents))
+  return detectScheduleConflicts(
+    scheduleEventsToCalendarEvents(mergeScheduleEvents(classEvents, athleticEvents))
+  )
 }
 
 export function ScheduleCalendarView({ courses, athleticSchedule }: ScheduleCalendarViewProps) {
@@ -122,39 +125,4 @@ export function ScheduleCalendarView({ courses, athleticSchedule }: ScheduleCale
       )}
     </div>
   )
-}
-
-function generateICalContent(events: CalendarEvent[]): string {
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Athletic Academics Hub//Schedule//EN',
-    'CALSCALE:GREGORIAN',
-  ]
-
-  events.forEach((event) => {
-    lines.push('BEGIN:VEVENT')
-    lines.push(`UID:${event.id}@athleticacademics.com`)
-    lines.push(`DTSTAMP:${formatICalDate(new Date())}`)
-    lines.push(`DTSTART:${formatICalDate(event.start)}`)
-    lines.push(`DTEND:${formatICalDate(event.end)}`)
-    lines.push(`SUMMARY:${event.title}`)
-    if (event.location) {
-      lines.push(`LOCATION:${event.location}`)
-    }
-    if (event.description) {
-      lines.push(`DESCRIPTION:${event.description}`)
-    }
-    lines.push('END:VEVENT')
-  })
-
-  lines.push('END:VCALENDAR')
-  return lines.join('\r\n')
-}
-
-function formatICalDate(date: Date): string {
-  return date
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}/, '')
 }

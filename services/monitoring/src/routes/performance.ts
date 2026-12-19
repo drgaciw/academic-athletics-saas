@@ -99,6 +99,7 @@ app.post('/:studentId', async (c) => {
       data: metric,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error recording performance metric:', error)
 
     if (error.name === 'ZodError') {

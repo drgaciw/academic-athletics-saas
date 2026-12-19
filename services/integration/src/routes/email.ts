@@ -92,6 +92,7 @@ app.post('/send', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Email send route error:', error);
     return c.json(
       {
@@ -167,6 +168,7 @@ app.post('/send-bulk', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Bulk email send error:', error);
     return c.json(
       {

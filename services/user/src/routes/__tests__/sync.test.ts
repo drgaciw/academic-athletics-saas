@@ -115,7 +115,7 @@ describe('POST /sync-clerk', () => {
 
     const response = await postWebhook({ type: 'user.created', data: clerkUser({}) })
 
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(401)
     expect(prisma.user.create).not.toHaveBeenCalled()
   })
 

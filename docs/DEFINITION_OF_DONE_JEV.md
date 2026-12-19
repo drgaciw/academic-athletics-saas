@@ -1,7 +1,7 @@
 # Definition of Done (`typesafe/jev`) Evaluation Reference
 
 **Status:** Active  
-**Evaluator Model:** Cloudflare Workers AI `typesafe/jev`  
+**Evaluator Model:** Cloudflare Workers AI `typesafe/jev`, `@cf/cloudflare/clef-2`, and `@cf/cloudflare/clef-omni`  
 **Core Scorer Module:** [`packages/ai-evals/src/scorers/jev-scorer.ts`](../packages/ai-evals/src/scorers/jev-scorer.ts)  
 **Environment Schema:** [`packages/config/env/index.ts`](../packages/config/env/index.ts) (`@aah/config/env`)  
 **CLI Gate Runner:** [`scripts/jev-dod-gate.ts`](../scripts/jev-dod-gate.ts)  
@@ -35,6 +35,8 @@ Cloudflare Workers AI **`typesafe/jev`** is a non-generative, single-pass **"Sys
 | 4 | `ferpa-security-dod` | `JevDoDRubrics.ferpaSecurityDoD` | API routes, AI tools, Prisma queries, audit logs | `0.92` |
 | 5 | `product-vertical-dod` | `JevDoDRubrics.productVerticalDoD` | End-to-end features across `apps/*`, `services/*`, `packages/database` | `0.85` |
 | 6 | `dependency-renovate-dod` | `JevDoDRubrics.dependencyRenovateDoD` | Phased Renovate dependency updates (`renovate.json`) | `0.80` |
+| 7 | `uat-completeness-dod` | `JevDoDRubrics.uatCompletenessDoD` | Student, Coach, Admin & Compliance workflows, multi-zone routing & Next.js boundaries, real Prisma persistence & APIs, Playwright UAT, RBAC guards, TDD fixes (14 dimensions, Round 5 Amendment) | `0.85` |
+| 8 | `splunk-synthetic-perf-security-dod` | `JevDoDRubrics.splunkSyntheticPerfSecurityDoD` | Playwright synthetic journeys & browser RUM, concurrent load latency/stability, HTTP security headers & CORS, OWASP defenses, microservice zero-trust auth/RBAC, DoS/rate-limit resilience, FERPA cache/log privacy, TDD/type-check | `0.85` |
 
 ---
 
@@ -57,7 +59,17 @@ Defined in [`.env.example`](../.env.example), [`services/ai/.env.example`](../se
 | `CLOUDFLARE_ACCOUNT_ID` | Yes (for live eval) | `z.string().min(1).optional()` | Cloudflare account identifier used in the Workers AI `/ai/run` endpoint |
 | `CLOUDFLARE_API_TOKEN` | Yes (for live eval) | `z.string().min(1).optional()` | Bearer token with Workers AI Read/Run permissions |
 | `CLOUDFLARE_AI_GATEWAY_URL` | Optional | `z.string().url().optional()` | Optional Cloudflare AI Gateway endpoint override for caching/observability |
-| `JEV_MODEL_ID` | Optional | `z.string().default('typesafe/jev')` | Workers AI model identifier (`typesafe/jev`) |
+| `JEV_MODEL_ID` | Optional | `z.string().default('typesafe/jev')` | Workers AI model identifier (`typesafe/jev`, `@cf/typesafe/jev-1.14.0`, `@cf/cloudflare/clef-2`, or `@cf/cloudflare/clef-omni`) |
+
+#### Clef Wire-Model Resolution (`resolveWireModel`)
+
+Cloudflare Workers AI Clef endpoints validate the top-level `"model"` property inside the JSON request body. `JevScorer` (via `resolveWireModel()` / `buildJevPayload()`) automatically attaches the exact wire discriminator required by each model family:
+
+| Configured `model` / `JEV_MODEL_ID` | Wire Request Body `"model"` Field | Notes |
+| :--- | :--- | :--- |
+| Contains `clef-omni` (e.g., `@cf/cloudflare/clef-omni`, `@cf/typesafe/clef-omni`, `clef-omni`) | `"clef-omni"` | Required by `/ai/run/@cf/cloudflare/clef-omni` (`^\s*clef-omni\s*$` schema validation); parses `{ success: true, result: { model: "clef-omni", answers: { ... } } }`. |
+| Contains `clef-2` or `clef2` (e.g., `@cf/cloudflare/clef-2`) | `"clef-2"` | Required by `/ai/run/@cf/cloudflare/clef-2`; parses `{ success: true, result: { model: "clef-2", answers: { ... } } }`. |
+| Legacy `typesafe/jev`, `@cf/typesafe/jev`, `@cf/typesafe/jev-1.14.0` | *(omitted)* | Preserves existing `{ state, questions }` wire payload without a `model` key. |
 
 Example `.env.example` block:
 
@@ -95,11 +107,11 @@ Every `JevScorer.score()` evaluation returns a `ScorerResult` containing `score`
 
 1. **No Averaging Over Critical Failures:** `hardGate: true` questions are strictly non-compensatory. If a single hard gate fails (for example, `zero_unauthorized_pii_disclosure = 0.88` when `minProbability = 0.99`), `passed` is forced to `false` even if the weighted overall `score` exceeds `rubric.passingScore`.
 2. **Fail-Closed Transport & Schema Errors:** Missing credentials, network timeouts, HTTP non-2xx responses, invalid JSON, or missing question keys never throw unhandled rejections and never fail open; `JevScorer` returns `{ score: 0, passed: false, metadata: { decisionAction: 'BLOCK' } }`.
-3. **Envelope & Score Normalization:** `normalizeJevResponse` accepts Cloudflare `{ success: true, result: ... }`, `{ results: ... }`, `{ answers: ... }`, and direct keyed `{ [questionKey]: ... }` responses. Ordinal `score` values returned on a `1..K` index scale or `[0, 1]` scale are normalized cleanly to `[0, 1]`.
+3. **Envelope & Score Normalization:** `normalizeJevResponse` accepts Cloudflare `{ success: true, result: ... }`, Clef `{ success: true, result: { model: "clef-omni" | "clef-2", answers: ... } }`, `{ results: ... }`, `{ answers: ... }`, and direct keyed `{ [questionKey]: ... }` responses. Ordinal `score` values returned on a `0`-based `legend` scale (Clef), `1..K` index scale, or `[0, 1]` scale are normalized cleanly to `[0, 1]`.
 
 ---
 
-## 4. The 6 Project Definition of Done Rubrics
+## 4. The 8 Project Definition of Done Rubrics
 
 > [!NOTE]
 > **Wire Format Rule:** Every JSON block below is a clean, copy-pasteable `typesafe/jev` wire payload (`{ "state": ..., "questions": ... }`). Each entry inside `questions` contains **only** the wire fields `{ "type", "instructions", "criteria" }`. Local enforcement metadata (`minProbability`, `passingChoices`, `minConfidence`, `minScore`, `hardGate`, `weight`, and rubric `passingScore`) is stripped by `buildJevPayload()` and enforced locally by `JevScorer` per the threshold table accompanying each rubric.
@@ -594,9 +606,186 @@ Every `JevScorer.score()` evaluation returns a `ScorerResult` containing `score`
 
 ---
 
+### 4.7 Gate 7 — UAT Testing Completeness DoD (`uat-completeness-dod`, All 4 Roles — Round 5 14-Dimension Amendment)
+
+- **Rubric ID:** `uat-completeness-dod`
+- **TypeScript Constant:** `JevDoDRubrics.uatCompletenessDoD`
+- **Target Scope:** Student (`apps/student`, `services/ai`, `services/support`), Coach (`apps/main/app/coach/**`), Admin (`apps/admin`, `apps/main/app/admin/**`, `/api/evals/**`), Compliance (`apps/main/app/compliance/**`, `/api/cron/regulation-check`, `services/compliance`), multi-zone routing & Next.js resilience boundaries (`loading.tsx`/`error.tsx`/`not-found.tsx`), and real Prisma persistence/cross-service API wiring
+- **Overall `passingScore`:** **`0.85`**
+- **Evaluator Compatibility:** Supports Cloudflare Workers AI `@cf/cloudflare/clef-omni` (wire `model: "clef-omni"`), `@cf/cloudflare/clef-2` (wire `model: "clef-2"`), and `typesafe/jev` / `@cf/typesafe/jev-1.14.0` (`noul` field and `0`-based `score` with `legend` normalized cleanly to `[0, 1]`).
+
+#### Thresholds & Hard Gates (14 Dimensions)
+
+| Question Key | Primitive | Hard Gate | Weight | Threshold / Passing Rule |
+| :--- | :---: | :---: | :---: | :--- |
+| `student_workflows_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `coach_workflows_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `admin_workflows_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `compliance_workflows_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `live_services_db_and_css_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `authenticated_browser_uat_complete` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.95$ |
+| `all_cards_widgets_blocks_inspected` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `zero_unhandled_runtime_errors` | `noul` | Yes | `2.0` | $P(\text{yes}) \ge 0.95$ |
+| `rbac_and_security_guards_verified` | `noul` | Yes | `2.0` | $P(\text{yes}) \ge 0.95$ |
+| `typecheck_and_behavioral_tdd_green` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `multi_zone_and_route_boundaries_verified` *(Round 5)* | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ — verifies `/student/*`, `/admin/*` multi-zone passthrough with zero mock shadowing, no `/forbidden` redirect loops, local `/sign-in` redirects, and Next.js `loading.tsx`/`error.tsx`/`not-found.tsx` resilience boundaries across all 4 roles |
+| `prisma_persistence_and_real_apis_verified` *(Round 5)* | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ — verifies real Prisma persistence and cross-service API wiring (support service Prisma migration, Prisma-backed coach API, Prisma-backed admin evals/coaches/students, compliance eligibility persistence, monitoring private Pusher + risk-to-AI auth forwarding) with zero mock fallbacks in tested production flows |
+| `uat_readiness_tier` | `choice` | Yes | `1.5` | `uat_complete` with `confidence >= 0.80` |
+| `uat_completeness_level` | `score` | Graded Spectrum | `1.0` | 4-level normalized score $\ge 0.75$ |
+
+---
+
+### 4.8 Gate 8 — Splunk-Style Synthetic, Performance & Security UAT DoD (`splunk-synthetic-perf-security-dod`)
+
+- **Rubric ID:** `splunk-synthetic-perf-security-dod`
+- **TypeScript Constant:** `JevDoDRubrics.splunkSyntheticPerfSecurityDoD`
+- **Target Scope:** Playwright synthetic journeys & browser RUM Web Vitals across `apps/*`, concurrent load & tail-latency stability across `apps/*` and `services/*`, HTTP security headers & CORS, OWASP injection/traversal/XSS defense, microservice zero-trust auth/RBAC, malformed-input error sanitization, DoS/payload/timeout/rate-limit resilience, FERPA cache/log privacy, and TDD/type-check verification
+- **Overall `passingScore`:** **`0.85`**
+- **Evaluator Compatibility:** Supports Cloudflare Workers AI `@cf/cloudflare/clef-omni` (wire `model: "clef-omni"`), `@cf/cloudflare/clef-2` (wire `model: "clef-2"`), and `typesafe/jev` / `@cf/typesafe/jev-1.14.0` (`noul` field and `0`-based `score` with `legend` normalized cleanly to `[0, 1]`).
+
+#### Thresholds & Hard Gates
+
+| Question Key | Primitive | Hard Gate | Weight | Threshold / Passing Rule |
+| :--- | :---: | :---: | :---: | :--- |
+| `synthetic_journeys_and_browser_rum_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `concurrent_load_latency_and_stability_verified` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `http_security_headers_and_cors_hardened` | `noul` | Yes | `2.0` | $P(\text{yes}) \ge 0.95$ |
+| `owasp_injection_traversal_and_xss_defended` | `noul` | Yes | `2.0` | $P(\text{yes}) \ge 0.95$ |
+| `microservice_authn_rbac_and_zero_trust_enforced` | `noul` | Yes | `2.0` | $P(\text{yes}) \ge 0.95$ |
+| `error_sanitization_and_malformed_input_safe` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.95$ |
+| `dos_payload_timeout_and_rate_limit_resilient` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `ferpa_cache_and_log_privacy_enforced` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.95$ |
+| `tdd_and_typecheck_verification_green` | `noul` | Yes | `1.5` | $P(\text{yes}) \ge 0.90$ |
+| `security_perf_readiness_tier` | `choice` | Yes | `1.5` | Must be `["production_hardened"]` with `confidence` $\ge 0.80$ |
+| `testing_completeness_level` | `score` | Graded Spectrum | `1.0` | 4-level normalized score $\ge 0.75$ |
+
+#### Wire Payload (`typesafe/jev`)
+
+```json
+{
+  "state": {
+    "synthetic_journeys_passed": true,
+    "rum_web_vitals_within_slo": {
+      "lcp_ms": 1450,
+      "cls": 0.02,
+      "ttfb_ms": 180,
+      "console_errors": 0
+    },
+    "concurrent_load_summary": {
+      "p95_ms": 210,
+      "p99_ms": 390,
+      "error_5xx_rate": 0,
+      "memory_leak_detected": false
+    },
+    "security_headers_and_cors_hardened": true,
+    "owasp_injection_traversal_xss_blocked": true,
+    "microservice_zero_trust_rbac_enforced": true,
+    "malformed_input_errors_sanitized": true,
+    "dos_payload_timeout_rate_limit_verified": true,
+    "ferpa_cache_no_store_and_log_redaction_enforced": true,
+    "tdd_suites_and_typecheck_exit_code": 0
+  },
+  "questions": {
+    "synthetic_journeys_and_browser_rum_verified": {
+      "type": "noul",
+      "instructions": "Were Playwright synthetic user journeys and browser RUM Web Vitals (TTFB, FCP, LCP, CLS, TBT/INP, resource errors, console errors) executed and verified within SLO budgets across apps?",
+      "criteria": {
+        "true": "Multi-step Playwright synthetic checks and browser RUM Web Vitals passed within SLO thresholds with zero console/page errors and zero broken assets.",
+        "false": "Synthetic browser journeys failed, RUM Web Vitals exceeded budgets, or critical user paths were not measured."
+      }
+    },
+    "concurrent_load_latency_and_stability_verified": {
+      "type": "noul",
+      "instructions": "Were concurrent load, burst traffic, tail-latency percentiles (p50/p95/p99), error rates, and event-loop/memory stability verified across Next.js apps and Hono microservices?",
+      "criteria": {
+        "true": "Concurrent load tests met p95/p99 latency SLOs with zero 5xx instability, connection leaks, or memory exhaustion.",
+        "false": "Concurrent load caused elevated 5xx rates, latency spikes beyond SLOs, timeouts, or load testing was omitted."
+      }
+    },
+    "http_security_headers_and_cors_hardened": {
+      "type": "noul",
+      "instructions": "Are strict HTTP security headers (CSP, HSTS, X-Content-Type-Options, X-Frame-Options/frame-ancestors, Referrer-Policy, Permissions-Policy) and allowlisted CORS policies enforced without wildcard credential exposure?",
+      "criteria": {
+        "true": "All apps and microservices emit hardened security headers and restrict CORS origins/methods/credentials to explicit trusted allowlists.",
+        "false": "Security headers are missing/permissive, CORS allows untrusted origin reflection with credentials, or preflight enforcement is misconfigured."
+      }
+    },
+    "owasp_injection_traversal_and_xss_defended": {
+      "type": "noul",
+      "instructions": "Were OWASP injection (SQL/Prisma, command, prompt/header CRLF), path traversal, SSRF, and reflected/stored XSS vectors tested and defended across routes and microservices?",
+      "criteria": {
+        "true": "Parameterized queries, strict input validation, output encoding, safe URL validation, and path sanitization block all tested injection, traversal, and XSS payloads.",
+        "false": "One or more injection, path traversal, SSRF, or XSS payloads succeeded or lacked defense-in-depth validation."
+      }
+    },
+    "microservice_authn_rbac_and_zero_trust_enforced": {
+      "type": "noul",
+      "instructions": "Are zero-trust authentication, service-to-service trust verification, RBAC role gates, and cross-tenant/IDOR protections enforced on every Next.js BFF route and Hono microservice endpoint?",
+      "criteria": {
+        "true": "Unauthenticated requests, spoofed X-User-Id/X-User-Role headers, privilege escalations, and cross-student IDOR probes are consistently rejected with 401/403.",
+        "false": "Any microservice or BFF endpoint trusts unverified caller headers, allows role bypasses, or exposes cross-tenant records."
+      }
+    },
+    "error_sanitization_and_malformed_input_safe": {
+      "type": "noul",
+      "instructions": "Do malformed JSON, invalid types, boundary inputs, and unexpected backend faults return clean 4xx/5xx structured responses without leaking stack traces, SQL/Prisma internals, or secrets?",
+      "criteria": {
+        "true": "Malformed payloads yield clean 400/422 validation errors and server faults return sanitized error bodies with zero stack trace or schema leakage.",
+        "false": "Malformed inputs trigger unhandled crashes or responses expose stack traces, database errors, internal paths, or secrets."
+      }
+    },
+    "dos_payload_timeout_and_rate_limit_resilient": {
+      "type": "noul",
+      "instructions": "Are oversized request payloads, deep/abusive inputs, slowloris/upstream timeouts, and high-frequency request bursts bounded by payload limits, timeouts, and rate limiting?",
+      "criteria": {
+        "true": "Oversized bodies are rejected (413/400), rate limiters throttle bursts (429) with proper headers, and bounded timeouts prevent resource starvation.",
+        "false": "Endpoints accept unbounded payloads, lack rate limiting on abusive bursts, or hang indefinitely without timeout protection."
+      }
+    },
+    "ferpa_cache_and_log_privacy_enforced": {
+      "type": "noul",
+      "instructions": "Do authenticated/student-record responses enforce private no-store cache headers and keep application/access logs free of FERPA PII, tokens, and authorization secrets?",
+      "criteria": {
+        "true": "Sensitive responses set Cache-Control: no-store/private as appropriate and logs redact Authorization/Cookie headers, tokens, and student PII.",
+        "false": "Protected student data is cacheable by shared proxies or sensitive tokens/PII appear in logs or telemetry."
+      }
+    },
+    "tdd_and_typecheck_verification_green": {
+      "type": "noul",
+      "instructions": "Did all performance, synthetic, and security hardening fixes follow RED -> GREEN TDD with automated test suites and TypeScript type-checks exiting 0?",
+      "criteria": {
+        "true": "Regression tests cover every security and performance fix, Jest/Playwright test suites pass cleanly, and type-check exits 0 with zero errors.",
+        "false": "Tests fail, type-check errors remain, or security/performance remediations lack automated TDD verification."
+      }
+    },
+    "security_perf_readiness_tier": {
+      "type": "choice",
+      "instructions": "Classify overall production readiness across Splunk-style synthetic monitoring, RUM/load performance, and OWASP security hardening.",
+      "criteria": {
+        "production_hardened": "Synthetic journeys, RUM Web Vitals, concurrent load SLOs, HTTP security headers/CORS, OWASP defenses, zero-trust RBAC, rate limits, FERPA privacy, and TDD/type-checks all pass.",
+        "conditional_hardened": "Core security defenses and TDD suites pass, but remaining performance/synthetic coverage, non-critical hardening, or staging load verification still needs follow-up.",
+        "vulnerable_blocked": "Unresolved OWASP vulnerabilities, broken auth/RBAC/IDOR guards, PII/cache leaks, or failing load/runtime stability block production release."
+      }
+    },
+    "testing_completeness_level": {
+      "type": "score",
+      "instructions": "Rate overall synthetic, performance/RUM, and OWASP security UAT completeness on a 4-level scale.",
+      "criteria": [
+        "Minimal or failed verification with unresolved critical OWASP, auth, or stability defects",
+        "Partial security or performance checks; major headers, OWASP vectors, load SLOs, or synthetic journeys unverified",
+        "Strong coverage across synthetic journeys, load testing, and OWASP hardening with minor non-blocking gaps",
+        "Exhaustive Splunk-style synthetic, RUM/load performance, OWASP security, FERPA privacy, and TDD/type-check verification passing cleanly"
+      ]
+    }
+  }
+}
+```
+
+---
+
 ## 5. Programmatic Usage (TypeScript)
 
-`JevScorer`, `JevDoDRubrics`, `ALL_JEV_DOD_RUBRICS`, `getJevDoDRubricById`, `buildJevPayload`, `normalizeJevResponse`, and `jevScore` are implemented in [`packages/ai-evals/src/scorers/jev-scorer.ts`](../packages/ai-evals/src/scorers/jev-scorer.ts) and exported via `@aah/ai-evals` / `@aah/ai-evals/scorers` ([`packages/ai-evals/src/scorers/index.ts`](../packages/ai-evals/src/scorers/index.ts)).
+`JevScorer`, `JevDoDRubrics`, `ALL_JEV_DOD_RUBRICS`, `getJevDoDRubricById`, `resolveWireModel`, `buildJevPayload`, `normalizeJevResponse`, and `jevScore` are implemented in [`packages/ai-evals/src/scorers/jev-scorer.ts`](../packages/ai-evals/src/scorers/jev-scorer.ts) and exported via `@aah/ai-evals` / `@aah/ai-evals/scorers` ([`packages/ai-evals/src/scorers/index.ts`](../packages/ai-evals/src/scorers/index.ts)).
 
 ```typescript
 import {
@@ -666,7 +855,7 @@ Pass a custom `fetchImpl` in `JevScorerConfig` to test rubric evaluation determi
 
 Use [`scripts/jev-dod-gate.ts`](../scripts/jev-dod-gate.ts) from the repository root to list rubrics, inspect wire payloads in dry-run mode, or run live evaluations against a JSON state file. Always prefix `pnpm` commands with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` to avoid interactive Corepack prompts.
 
-### List All 6 Registered Rubrics
+### List All 8 Registered Rubrics
 
 ```bash
 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm exec tsx scripts/jev-dod-gate.ts --list
@@ -699,8 +888,8 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm exec tsx scripts/jev-dod-gate.ts \
 
 | Flag | Description |
 | :--- | :--- |
-| `--list` | Prints all 6 rubric IDs, names, and `passingScore` values from `ALL_JEV_DOD_RUBRICS`. |
-| `--rubric <id>` | Selects a rubric by ID (`env-config-dod`, `engineering-pr-dod`, `student-eligibility-ai-dod`, `ferpa-security-dod`, `product-vertical-dod`, `dependency-renovate-dod`). |
+| `--list` | Prints all 8 rubric IDs, names, and `passingScore` values from `ALL_JEV_DOD_RUBRICS`. |
+| `--rubric <id>` | Selects a rubric by ID (`env-config-dod`, `engineering-pr-dod`, `student-eligibility-ai-dod`, `ferpa-security-dod`, `product-vertical-dod`, `dependency-renovate-dod`, `uat-completeness-dod`, `splunk-synthetic-perf-security-dod`). |
 | `--state-file <path>` | Reads the JSON evaluation `state` object from `<path>`. |
 | `--dry-run` | Builds and outputs the `typesafe/jev` wire payload without sending an HTTP request to Cloudflare Workers AI. |
 

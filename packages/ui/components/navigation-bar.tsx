@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, Menu, User } from 'lucide-react';
+import { Bell, Menu } from 'lucide-react';
 import { Button } from './button';
 import { Avatar } from './avatar';
 import { Badge } from './badge';
@@ -50,7 +50,7 @@ export function NavigationBar({
       )}
 
       {/* Title */}
-      {title && <h1 className="text-lg font-semibold md:text-xl">{title}</h1>}
+      {title && <span className="text-lg font-semibold md:text-xl">{title}</span>}
 
       {/* Spacer */}
       <div className="flex-1" />
@@ -58,26 +58,28 @@ export function NavigationBar({
       {/* Actions */}
       <div className="flex items-center gap-2">
         {/* Notifications */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          onClick={onNotificationClick}
-          aria-label={`Notifications${notificationCount > 0 ? ` (${notificationCount} unread)` : ''}`}
-        >
-          <Bell className="h-5 w-5" />
-          {notificationCount > 0 && (
-            <Badge
-              variant="destructive"
-              className="absolute -right-1 -top-1 h-5 min-w-5 rounded-full px-1 text-xs"
-            >
-              {notificationCount > 99 ? '99+' : notificationCount}
-            </Badge>
-          )}
-        </Button>
+        {onNotificationClick && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative"
+            onClick={onNotificationClick}
+            aria-label={`Notifications${notificationCount > 0 ? ` (${notificationCount} unread)` : ''}`}
+          >
+            <Bell className="h-5 w-5" />
+            {notificationCount > 0 && (
+              <Badge
+                variant="destructive"
+                className="absolute -right-1 -top-1 h-5 min-w-5 rounded-full px-1 text-xs"
+              >
+                {notificationCount > 99 ? '99+' : notificationCount}
+              </Badge>
+            )}
+          </Button>
+        )}
 
         {/* User Menu */}
-        {user && (
+        {user && onUserClick && (
           <Button
             variant="ghost"
             className="gap-2"

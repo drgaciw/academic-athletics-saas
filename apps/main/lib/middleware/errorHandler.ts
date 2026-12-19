@@ -28,7 +28,12 @@ export function createErrorResponse(
     },
   };
 
-  return NextResponse.json(errorResponse, { status: statusCode });
+  return NextResponse.json(errorResponse, {
+    status: statusCode,
+    headers: {
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
 /**
@@ -109,6 +114,8 @@ function getErrorDetails(error: Error): any {
  * Custom error classes
  */
 export class ValidationError extends Error {
+  public statusCode: number = 400;
+
   constructor(message: string, public validationErrors?: any) {
     super(message);
     this.name = 'ValidationError';

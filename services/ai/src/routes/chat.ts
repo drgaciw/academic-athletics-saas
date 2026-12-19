@@ -1,8 +1,33 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { stream } from 'hono/streaming'
 import { zValidator } from '@hono/zod-validator'
-import { chatService } from '../services/chatService'
+import { chatService, UserNotFoundError } from '../services/chatService'
+import { normalizeAiRole } from '../services/eligibilityResponseGuard'
 import { ChatMessageSchema } from '../types'
+
+export { normalizeAiRole }
+
+type AuthenticatedUserContext = {
+  id?: string
+  userId?: string
+  clerkId?: string
+  role?: string
+}
+
+function resolveChatUser(c: Context): { authUserId: string | undefined; userRole: string } {
+  const authUser = c.get('user') as AuthenticatedUserContext | undefined
+  if (authUser && typeof authUser === 'object') {
+    return {
+      authUserId: authUser.userId || authUser.id || authUser.clerkId,
+      userRole: normalizeAiRole(authUser.role != null ? String(authUser.role) : ''),
+    }
+  }
+
+  return {
+    authUserId: c.req.header('X-User-Id') || undefined,
+    userRole: normalizeAiRole(c.req.header('X-User-Role')),
+  }
+}
 
 export const chatRouter = new Hono()
 
@@ -12,10 +37,13 @@ export const chatRouter = new Hono()
 chatRouter.post('/', zValidator('json', ChatMessageSchema), async (c) => {
   try {
     const { message, conversationId, userId, model, stream: shouldStream, context } = c.req.valid('json')
+    void context
 
-    // Get auth user (would come from middleware in production)
-    const authUserId = c.req.header('X-User-Id') || userId
-    const userRole = c.req.header('X-User-Role') || ''
+    // Prefer authenticated user context over raw headers; never fall back to untrusted body.userId when authenticated
+    const resolved = resolveChatUser(c)
+    const hasAuthContext = Boolean(c.get('user'))
+    const authUserId = hasAuthContext ? resolved.authUserId : (resolved.authUserId || userId)
+    const userRole = resolved.userRole
     const correlationId = c.req.header('X-Correlation-Id') || undefined
 
     if (!authUserId) {
@@ -80,6 +108,12 @@ chatRouter.post('/', zValidator('json', ChatMessageSchema), async (c) => {
       cost: result.cost,
     })
   } catch (error) {
+    if (error instanceof UserNotFoundError) {
+      return c.json(
+        { error: { code: error.code, message: error.message } },
+        404
+      )
+    }
     console.error('Chat error:', error)
     return c.json(
       {
@@ -99,7 +133,7 @@ chatRouter.post('/', zValidator('json', ChatMessageSchema), async (c) => {
 chatRouter.get('/history/:conversationId', async (c) => {
   try {
     const conversationId = c.req.param('conversationId')
-    const authUserId = c.req.header('X-User-Id')
+    const { authUserId } = resolveChatUser(c)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -134,7 +168,7 @@ chatRouter.get('/history/:conversationId', async (c) => {
  */
 chatRouter.get('/conversations', async (c) => {
   try {
-    const authUserId = c.req.header('X-User-Id')
+    const { authUserId } = resolveChatUser(c)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -167,7 +201,7 @@ chatRouter.get('/conversations', async (c) => {
 chatRouter.delete('/:conversationId', async (c) => {
   try {
     const conversationId = c.req.param('conversationId')
-    const authUserId = c.req.header('X-User-Id')
+    const { authUserId } = resolveChatUser(c)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)

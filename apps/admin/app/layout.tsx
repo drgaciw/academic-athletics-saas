@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
+import { ToastProvider } from '@aah/ui';
+import { AdminNav } from '../components/admin-nav';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -13,9 +15,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <ClerkProvider>
+    <ClerkProvider
+      signInUrl="/admin/sign-in"
+      signUpUrl="/admin/sign-up"
+      afterSignOutUrl="/admin/sign-in"
+    >
       <html lang="en">
-        <body>{children}</body>
+        <body>
+          <AdminNav />
+          {children}
+          <ToastProvider />
+        </body>
       </html>
     </ClerkProvider>
   );

@@ -33,6 +33,9 @@ export type ErrorCode =
   | 'VALIDATION_INVALID_INPUT'
   | 'VALIDATION_MISSING_FIELD'
   | 'VALIDATION_INVALID_FORMAT'
+  | 'INVALID_JSON'
+  | 'BAD_REQUEST'
+  | 'PAYLOAD_TOO_LARGE'
 
   // Not found errors (3000-3999)
   | 'NOT_FOUND_RESOURCE'
@@ -157,6 +160,7 @@ export interface RateLimitConfig {
   keyPrefix?: string;
   skipSuccessfulRequests?: boolean;
   skipFailedRequests?: boolean;
+  maxEntries?: number;
 }
 
 /**

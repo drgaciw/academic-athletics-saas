@@ -17,6 +17,7 @@ import {
   type ScheduledCourse,
   type ScheduleConstraints,
 } from "../services/scheduling-engine";
+import { assertCanAccessStudentAdvising } from "../middleware/studentAccess";
 
 const routes = new Hono();
 
@@ -38,7 +39,7 @@ routes.post(
   "/validate-schedule",
   validateRequest(validateSchema, "json"),
   async (c) => {
-    const _currentUser = getUser(c);
+    const currentUser = getUser(c);
     const correlationId = c.get("correlationId");
     const data = getValidated<z.infer<typeof validateSchema>>(c, "json");
 
@@ -49,6 +50,8 @@ routes.post(
         "You do not have permission to validate schedules",
       );
     }
+
+    assertCanAccessStudentAdvising(currentUser, data.studentId);
 
     // Mock validation (fetch actual data in production)
     const mockSchedule: ScheduledCourse[] = [];

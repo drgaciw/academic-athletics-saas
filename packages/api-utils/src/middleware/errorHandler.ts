@@ -5,7 +5,13 @@
 
 import type { Context, ErrorHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { AppError, formatErrorResponse, getStatusCode } from '../utils/errors';
+import {
+  AppError,
+  NotFoundError,
+  formatErrorResponse,
+  getStatusCode,
+  isOperationalError,
+} from '../utils/errors';
 import { Logger } from '../utils/logging';
 
 /**
@@ -16,19 +22,17 @@ export function createErrorHandler(logger?: Logger): ErrorHandler {
     const requestId = c.get('requestId');
     const path = c.req.path;
 
-    // Log the error
+    // Log the error server-side (including stack traces for unexpected errors)
     if (logger) {
-      if (error instanceof AppError && error.isOperational) {
-        // Log operational errors at warn level
+      if (isOperationalError(error)) {
         logger.warn('Operational error occurred', {
           error: error.message,
-          code: error.code,
-          category: error.category,
+          code: error instanceof AppError ? error.code : error.name,
+          category: error instanceof AppError ? error.category : undefined,
           requestId,
           path,
         });
       } else {
-        // Log unexpected errors at error level
         logger.error('Unexpected error occurred', error, {
           requestId,
           path,
@@ -39,7 +43,7 @@ export function createErrorHandler(logger?: Logger): ErrorHandler {
     // Get status code
     const statusCode = getStatusCode(error);
 
-    // Format error response
+    // Format error response (never includes stack trace)
     const response = formatErrorResponse(error, requestId, path);
 
     // Return error response
@@ -57,7 +61,7 @@ export function notFoundHandler() {
 
     return c.json(
       formatErrorResponse(
-        new Error(`Route not found: ${c.req.method} ${path}`),
+        new NotFoundError(`Route not found: ${c.req.method} ${path}`),
         requestId,
         path
       ),

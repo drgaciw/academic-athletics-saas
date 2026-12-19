@@ -1,44 +1,92 @@
 import { requireAdminPageAccess } from '../../lib/admin-auth';
-import { auth } from "@clerk/nextjs/server";
-import { prisma } from "@aah/database";
+import { auth } from '@clerk/nextjs/server';
+import { prisma } from '@aah/database';
 import {
   Card,
   CardHeader,
   CardTitle,
   CardDescription,
   CardContent,
-} from "@aah/ui";
-import { redirect } from "next/navigation";
+} from '@aah/ui';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+
+type StudentComplianceSnapshot = {
+  studentProfile: {
+    gpa: number | null;
+    eligibilityStatus: string;
+    complianceRecords: Array<{
+      isEligible: boolean;
+      cumulativeGpa: number;
+    }>;
+  } | null;
+};
+
+function classifyStudentCompliance(
+  student: StudentComplianceSnapshot
+): 'eligible' | 'at_risk' | 'pending' {
+  const profile = student.studentProfile;
+  if (!profile) {
+    return 'pending';
+  }
+
+  const latestRecord = profile.complianceRecords[0];
+  if (latestRecord) {
+    if (!latestRecord.isEligible || latestRecord.cumulativeGpa < 2.5) {
+      return 'at_risk';
+    }
+    return 'eligible';
+  }
+
+  if (
+    profile.eligibilityStatus === 'INELIGIBLE' ||
+    (profile.gpa !== null && profile.gpa < 2.5)
+  ) {
+    return 'at_risk';
+  }
+
+  if (profile.eligibilityStatus === 'ELIGIBLE') {
+    return 'eligible';
+  }
+
+  return 'pending';
+}
 
 async function getAdminAnalytics() {
-  // Get total students
-  const totalStudents = await prisma.user.count({
-    where: { role: "STUDENT" },
-  });
-
-  // Get eligible students
-  const eligibleStudents = await prisma.complianceRecord.count({
-    where: {
-      isEligible: true,
-      createdAt: {
-        gte: new Date(new Date().setMonth(new Date().getMonth() - 1)),
+  const students = await prisma.user.findMany({
+    where: { role: 'STUDENT' },
+    select: {
+      id: true,
+      studentProfile: {
+        select: {
+          gpa: true,
+          eligibilityStatus: true,
+          complianceRecords: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: {
+              isEligible: true,
+              cumulativeGpa: true,
+            },
+          },
+        },
       },
     },
   });
 
-  // Get at-risk students (GPA < 2.5)
-  const atRiskStudents = await prisma.complianceRecord.count({
-    where: {
-      cumulativeGpa: {
-        lt: 2.5,
-      },
-      createdAt: {
-        gte: new Date(new Date().setMonth(new Date().getMonth() - 1)),
-      },
-    },
-  });
+  const totalStudents = students.length;
+  let eligibleStudents = 0;
+  let atRiskStudents = 0;
 
-  // Get upcoming sessions (using TutoringSession as proxy)
+  for (const student of students) {
+    const classification = classifyStudentCompliance(student);
+    if (classification === 'eligible') {
+      eligibleStudents += 1;
+    } else if (classification === 'at_risk') {
+      atRiskStudents += 1;
+    }
+  }
+
   const upcomingSessions = await prisma.tutoringSession.count({
     where: {
       scheduledAt: {
@@ -47,11 +95,10 @@ async function getAdminAnalytics() {
     },
   });
 
-  // Calculate eligibility rate
   const eligibilityRate =
     totalStudents > 0
       ? ((eligibleStudents / totalStudents) * 100).toFixed(1)
-      : "0.0";
+      : '0.0';
 
   return {
     totalStudents,
@@ -68,7 +115,7 @@ export default async function AdminDashboardPage() {
   const { userId } = await auth();
 
   if (!userId) {
-    redirect("/sign-in");
+    redirect('/sign-in');
   }
 
   const analytics = await getAdminAnalytics();
@@ -106,7 +153,7 @@ export default async function AdminDashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle>At-Risk Students</CardTitle>
-            <CardDescription>GPA below 2.5</CardDescription>
+            <CardDescription>GPA below 2.5 or ineligible</CardDescription>
           </CardHeader>
           <CardContent>
             <p className="text-4xl font-bold text-orange-600">
@@ -134,33 +181,33 @@ export default async function AdminDashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="grid gap-4 md:grid-cols-3">
-              <a
-                href="/admin/students"
+              <Link
+                href="/students"
                 className="p-4 border rounded-lg hover:bg-gray-50 transition-colors"
               >
                 <h3 className="font-semibold mb-2">Manage Students</h3>
                 <p className="text-sm text-gray-600">
                   View and manage student records
                 </p>
-              </a>
-              <a
-                href="/admin/programs"
+              </Link>
+              <Link
+                href="/programs"
                 className="p-4 border rounded-lg hover:bg-gray-50 transition-colors"
               >
                 <h3 className="font-semibold mb-2">Manage Programs</h3>
                 <p className="text-sm text-gray-600">
                   Tutoring and study hall management
                 </p>
-              </a>
-              <a
-                href="/admin/reports"
+              </Link>
+              <Link
+                href="/students/new"
                 className="p-4 border rounded-lg hover:bg-gray-50 transition-colors"
               >
-                <h3 className="font-semibold mb-2">Generate Reports</h3>
+                <h3 className="font-semibold mb-2">Add Student</h3>
                 <p className="text-sm text-gray-600">
-                  Compliance and performance reports
+                  Create a new student-athlete profile
                 </p>
-              </a>
+              </Link>
             </div>
           </CardContent>
         </Card>

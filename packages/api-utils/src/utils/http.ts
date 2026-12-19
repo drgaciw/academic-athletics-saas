@@ -42,12 +42,18 @@ export class HttpClient {
   }
 
   /**
-   * Create abort controller with timeout
+   * Create abort controller with timeout and explicit cleanup to avoid timer leaks
    */
-  private createAbortSignal(timeout: number): AbortSignal {
+  private createAbortSignal(timeout: number): {
+    signal: AbortSignal;
+    cleanup: () => void;
+  } {
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), timeout);
-    return controller.signal;
+    const timer = setTimeout(() => controller.abort(), timeout);
+    return {
+      signal: controller.signal,
+      cleanup: () => clearTimeout(timer),
+    };
   }
 
   /**
@@ -124,7 +130,7 @@ export class HttpClient {
     const url = this.buildURL(path, params);
 
     const requestFn = async (): Promise<HttpResponse<T>> => {
-      const signal = this.createAbortSignal(timeout);
+      const { signal, cleanup } = this.createAbortSignal(timeout);
 
       try {
         const response = await fetch(url, {
@@ -169,10 +175,12 @@ export class HttpClient {
           headers: response.headers,
         };
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') {
+        if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
           throw new TimeoutError(`Request timeout after ${timeout}ms`, timeout);
         }
         throw error;
+      } finally {
+        cleanup();
       }
     };
 

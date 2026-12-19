@@ -7,20 +7,25 @@ import { acknowledgeRegulationChange } from '../../actions';
 export function AcknowledgeForm({ changeId }: { changeId: string }) {
   const [notes, setNotes] = useState('');
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setPending(true);
     setMessage(null);
-    const res = await acknowledgeRegulationChange(changeId, notes || undefined);
-    setPending(false);
-    if (!res.ok) {
-      setMessage(res.error ?? 'Failed');
-      return;
+    try {
+      const res = await acknowledgeRegulationChange(changeId, notes || undefined);
+      if (!res.ok) {
+        setMessage({ text: res.error ?? 'Failed to save acknowledgement', isError: true });
+        return;
+      }
+      setMessage({ text: 'Acknowledged.', isError: false });
+      setNotes('');
+    } catch {
+      setMessage({ text: 'Network error while saving acknowledgement.', isError: true });
+    } finally {
+      setPending(false);
     }
-    setMessage('Acknowledged.');
-    setNotes('');
   }
 
   return (
@@ -42,7 +47,14 @@ export function AcknowledgeForm({ changeId }: { changeId: string }) {
           <Button type="submit" disabled={pending}>
             {pending ? 'Saving…' : 'Acknowledge'}
           </Button>
-          {message && <p className="text-sm text-muted-foreground">{message}</p>}
+          {message && (
+            <p
+              role={message.isError ? 'alert' : 'status'}
+              className={message.isError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}
+            >
+              {message.text}
+            </p>
+          )}
         </form>
       </CardContent>
     </Card>

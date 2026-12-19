@@ -3,12 +3,14 @@ import { getUser, UserRole } from '@aah/auth'
 import type { Context } from 'hono'
 import { AppError } from './errorHandler'
 
-const STAFF_ROLES = new Set<UserRole>([
+const STAFF_ROLES = new Set<string>([
   UserRole.ADMIN,
   UserRole.COMPLIANCE,
   UserRole.COACH,
   UserRole.FACULTY,
   UserRole.MENTOR,
+  'STAFF',
+  'ADVISOR',
 ])
 
 /**
@@ -24,7 +26,7 @@ export async function assertStudentProfileAccess(
   }
 
   const user = getUser(c)
-  if (STAFF_ROLES.has(user.role)) {
+  if (STAFF_ROLES.has(String(user.role ?? '').toUpperCase())) {
     return
   }
 

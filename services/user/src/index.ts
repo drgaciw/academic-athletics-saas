@@ -22,9 +22,14 @@ import {
 } from '@aah/auth'
 import {
   createLogger,
+  createErrorHandler,
   requestLogger,
   errorLogger,
   successResponse,
+  securityHeadersMiddleware,
+  parseAllowedOrigins,
+  startNodeServer,
+  shouldStartNodeServer,
 } from '@aah/api-utils'
 import { validateEnv, userServiceEnvSchema } from '@aah/config/env'
 
@@ -56,6 +61,9 @@ const app = new Hono()
 // GLOBAL MIDDLEWARE
 // =============================================================================
 
+// Global security headers before CORS, auth, and routes
+app.use('*', securityHeadersMiddleware())
+
 // Correlation ID for distributed tracing
 app.use('*', correlationMiddleware({
   headerName: 'X-Correlation-ID',
@@ -68,7 +76,7 @@ app.use('*', errorLogger(logger))
 
 // CORS configuration
 app.use('*', cors({
-  origin: env.ALLOWED_ORIGINS.split(',').map(o => o.trim()),
+  origin: parseAllowedOrigins(env.ALLOWED_ORIGINS, { credentials: env.CORS_CREDENTIALS }),
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowHeaders: [
     'Content-Type',
@@ -80,12 +88,11 @@ app.use('*', cors({
   maxAge: 86400, // 24 hours
 }))
 
-// Rate limiting
+// Public rate limiting (skips /health and /api/*; /api/* is rate-limited per route/post-auth)
 app.use('*', rateLimitMiddleware({
   windowMs: env.RATE_LIMIT_WINDOW,
   max: env.RATE_LIMIT_MAX_REQUESTS,
-  maxAuthenticated: 200,
-  maxAdmin: 1000,
+  skip: (c) => c.req.path === '/health' || c.req.path.startsWith('/api/'),
 }))
 
 // =============================================================================
@@ -135,10 +142,20 @@ app.get('/info', (c) => {
 // Clerk webhook ingress (POST /api/user/sync-clerk). Clerk calls this with
 // Svix signature headers, never a session JWT, so it must be mounted BEFORE
 // the requireAuth() gate below -- the route verifies the Svix signature itself.
+app.use('/api/user/sync-clerk', rateLimitMiddleware({
+  windowMs: env.RATE_LIMIT_WINDOW,
+  max: env.RATE_LIMIT_MAX_REQUESTS,
+}))
 app.route('/api/user', syncRoutes)
 
-// Apply authentication to all remaining /api routes
+// Apply authentication and post-auth tiered rate limiting to all remaining /api routes
 app.use('/api/*', requireAuth())
+app.use('/api/*', rateLimitMiddleware({
+  windowMs: env.RATE_LIMIT_WINDOW,
+  max: env.RATE_LIMIT_MAX_REQUESTS,
+  maxAuthenticated: 200,
+  maxAdmin: 1000,
+}))
 
 // Mount route handlers
 app.route('/api/user/profile', profileRoutes)
@@ -170,27 +187,7 @@ app.notFound((c) => {
 /**
  * Global error handler
  */
-app.onError((err, c) => {
-  const correlationId = c.get('correlationId') as string | undefined
-  
-  logger.error('Unhandled error', err, {
-    correlationId,
-    path: c.req.path,
-    method: c.req.method,
-  })
-  
-  return c.json({
-    success: false,
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: env.NODE_ENV === 'production' 
-        ? 'An unexpected error occurred' 
-        : err.message,
-      timestamp: new Date().toISOString(),
-      requestId: correlationId,
-    },
-  }, 500)
-})
+app.onError(createErrorHandler(logger))
 
 // =============================================================================
 // SERVER STARTUP
@@ -211,7 +208,8 @@ export default {
 }
 
 // For local development with tsx
-if (env.NODE_ENV === 'development') {
+if (env.NODE_ENV === 'development' && shouldStartNodeServer()) {
+  startNodeServer(app.fetch, port)
   console.log(`🚀 User Service running on http://localhost:${port}`)
   console.log(`📊 Health check: http://localhost:${port}/health`)
   console.log(`📖 Service info: http://localhost:${port}/info`)

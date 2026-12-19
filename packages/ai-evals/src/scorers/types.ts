@@ -388,9 +388,11 @@ export interface JevWireQuestion {
 }
 
 /**
- * Wire payload sent to Cloudflare Workers AI typesafe/jev
+ * Wire payload sent to Cloudflare Workers AI typesafe/jev and clef models
  */
 export interface JevPayload {
+  /** Wire model discriminator required by clef models (e.g., "clef-omni", "clef-2") */
+  model?: string;
   state: string | Record<string, unknown>;
   questions: Record<string, JevWireQuestion>;
 }

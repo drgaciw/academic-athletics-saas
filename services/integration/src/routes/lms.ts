@@ -90,6 +90,7 @@ app.post('/sync', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('LMS sync route error:', error);
     return c.json(
       {
@@ -147,6 +148,7 @@ app.post('/sync/batch', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('LMS batch sync route error:', error);
     return c.json(
       {

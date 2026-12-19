@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { chatRouter } from '../../routes/chat'
+import { chatRouter, normalizeAiRole } from '../../routes/chat'
 import { chatService } from '../chatService'
 
 jest.mock('../chatService', () => ({
@@ -95,5 +95,38 @@ describe('POST /api/ai/chat student eligibility (G3)', () => {
 
     expect(res.status).toBe(200)
     expect(mockGetConversationHistory).toHaveBeenCalledWith('conv-1', 'student-clerk-id')
+  })
+
+  it('normalizes STUDENT_ATHLETE role in resolveChatUser to STUDENT and exports normalizeAiRole', async () => {
+    expect(normalizeAiRole('STUDENT_ATHLETE')).toBe('STUDENT')
+    expect(normalizeAiRole(' student ')).toBe('STUDENT')
+
+    mockChatSync.mockResolvedValue({
+      conversationId: 'conv-int-3',
+      response: 'Preliminary guidance only.',
+      model: 'gpt-4o-mini',
+      tokenUsage: { prompt: 1, completion: 1, total: 2 },
+      cost: 0,
+    })
+
+    const authedApp = new Hono()
+    authedApp.use('*', async (c, next) => {
+      c.set('user' as never, { userId: 'student-clerk-id', role: 'STUDENT_ATHLETE' } as never)
+      await next()
+    })
+    authedApp.route('/', chatRouter)
+
+    const res = await authedApp.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Am I eligible?', userId: 'student-clerk-id', stream: false }),
+    })
+
+    expect(res.status).toBe(200)
+    expect(mockChatSync).toHaveBeenCalledWith(
+      'student-clerk-id',
+      'Am I eligible?',
+      expect.objectContaining({ userRole: 'STUDENT' })
+    )
   })
 })

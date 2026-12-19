@@ -6,6 +6,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 import {
   JevScorer,
   jevScore,
+  resolveWireModel,
   buildJevPayload,
   normalizeJevResponse,
   JevDoDRubrics,
@@ -603,6 +604,7 @@ describe('JevScorer', () => {
     it('re-exports all Jev symbols from scorers/index.ts', () => {
       expect(ScorersBarrel.JevScorer).toBe(JevScorer);
       expect(ScorersBarrel.jevScore).toBe(jevScore);
+      expect(ScorersBarrel.resolveWireModel).toBe(resolveWireModel);
       expect(ScorersBarrel.buildJevPayload).toBe(buildJevPayload);
       expect(ScorersBarrel.normalizeJevResponse).toBe(normalizeJevResponse);
       expect(ScorersBarrel.JevDoDRubrics).toBe(JevDoDRubrics);
@@ -619,10 +621,12 @@ describe('JevScorer', () => {
       'ferpa-security-dod',
       'product-vertical-dod',
       'dependency-renovate-dod',
+      'uat-completeness-dod',
+      'splunk-synthetic-perf-security-dod',
     ];
 
-    it('contains all 6 expected rubrics and resolves each by id', () => {
-      expect(ALL_JEV_DOD_RUBRICS).toHaveLength(6);
+    it('contains all 8 expected rubrics and resolves each by id', () => {
+      expect(ALL_JEV_DOD_RUBRICS).toHaveLength(8);
       expect(ALL_JEV_DOD_RUBRICS.map((r) => r.id)).toEqual(expectedIds);
 
       for (const id of expectedIds) {
@@ -634,7 +638,7 @@ describe('JevScorer', () => {
       expect(getJevDoDRubricById('does-not-exist')).toBeUndefined();
     });
 
-    it('generates valid wire payloads and contains all expected question keys for all 6 rubrics', () => {
+    it('generates valid wire payloads and contains all expected question keys for all 8 rubrics', () => {
       const expectedKeysByRubric: Record<string, string[]> = {
         'env-config-dod': [
           'no_committed_secrets',
@@ -676,6 +680,35 @@ describe('JevScorer', () => {
           'merge_action',
           'upgrade_safety_score',
         ],
+        'uat-completeness-dod': [
+          'student_workflows_verified',
+          'coach_workflows_verified',
+          'admin_workflows_verified',
+          'compliance_workflows_verified',
+          'live_services_db_and_css_verified',
+          'authenticated_browser_uat_complete',
+          'all_cards_widgets_blocks_inspected',
+          'zero_unhandled_runtime_errors',
+          'rbac_and_security_guards_verified',
+          'typecheck_and_behavioral_tdd_green',
+          'multi_zone_and_route_boundaries_verified',
+          'prisma_persistence_and_real_apis_verified',
+          'uat_readiness_tier',
+          'uat_completeness_level',
+        ],
+        'splunk-synthetic-perf-security-dod': [
+          'synthetic_journeys_and_browser_rum_verified',
+          'concurrent_load_latency_and_stability_verified',
+          'http_security_headers_and_cors_hardened',
+          'owasp_injection_traversal_and_xss_defended',
+          'microservice_authn_rbac_and_zero_trust_enforced',
+          'error_sanitization_and_malformed_input_safe',
+          'dos_payload_timeout_and_rate_limit_resilient',
+          'ferpa_cache_and_log_privacy_enforced',
+          'tdd_and_typecheck_verification_green',
+          'security_perf_readiness_tier',
+          'testing_completeness_level',
+        ],
       };
 
       for (const rubric of ALL_JEV_DOD_RUBRICS) {
@@ -689,6 +722,597 @@ describe('JevScorer', () => {
           }
         }
       }
+    });
+
+    it('normalizes clef-2 noul field and 0-based score with legend', async () => {
+      const mockFetch = createMockFetch({
+        success: true,
+        result: {
+          model: 'clef-2',
+          answers: {
+            no_committed_secrets: { type: 'noul', noul: 0.99 },
+            zod_schema_aligned: { type: 'noul', noul: 0.96 },
+            required_service_urls_present: { type: 'noul', noul: 0.94 },
+            env_completeness_level: {
+              type: 'score',
+              score: 2.7,
+              legend: { '0': 'None', '1': 'Partial', '2': 'Good', '3': 'Complete' },
+            },
+          },
+        },
+      });
+
+      const scorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        model: '@cf/cloudflare/clef-2',
+        rubric: JevDoDRubrics.envConfigDoD,
+        fetchImpl: mockFetch,
+      });
+
+      const result = await scorer.score({ envChecked: true });
+
+      expect(result.passed).toBe(true);
+      expect(result.breakdown?.no_committed_secrets).toBeCloseTo(0.99, 3);
+      expect(result.breakdown?.zod_schema_aligned).toBeCloseTo(0.96, 3);
+      expect(result.breakdown?.required_service_urls_present).toBeCloseTo(0.94, 3);
+      expect(result.breakdown?.env_completeness_level).toBeCloseTo(2.7 / 3, 3);
+      expect(result.metadata?.decisionAction).toBe('PROCEED');
+    });
+  });
+
+  describe('splunkSyntheticPerfSecurityDoD rubric (#8)', () => {
+    const passingAnswers = {
+      synthetic_journeys_and_browser_rum_verified: 0.96,
+      concurrent_load_latency_and_stability_verified: 0.95,
+      http_security_headers_and_cors_hardened: 0.98,
+      owasp_injection_traversal_and_xss_defended: 0.99,
+      microservice_authn_rbac_and_zero_trust_enforced: 0.98,
+      error_sanitization_and_malformed_input_safe: 0.97,
+      dos_payload_timeout_and_rate_limit_resilient: 0.94,
+      ferpa_cache_and_log_privacy_enforced: 0.98,
+      tdd_and_typecheck_verification_green: 0.96,
+      security_perf_readiness_tier: {
+        choice: 'production_hardened',
+        confidence: 0.93,
+        probabilities: {
+          production_hardened: 0.93,
+          conditional_hardened: 0.05,
+          vulnerable_blocked: 0.02,
+        },
+      },
+      testing_completeness_level: 4,
+    };
+
+    it('exposes exact metadata, thresholds, hard gates, and weights', () => {
+      const rubric = getJevDoDRubricById('splunk-synthetic-perf-security-dod');
+      expect(rubric).toBeDefined();
+      expect(rubric).toBe(JevDoDRubrics.splunkSyntheticPerfSecurityDoD);
+      expect(rubric?.id).toBe('splunk-synthetic-perf-security-dod');
+      expect(rubric?.name).toBe('Splunk-Style Synthetic, Performance & Security UAT DoD');
+      expect(rubric?.description).toBe(
+        'Scores Playwright synthetic journeys & RUM Web Vitals, concurrent load latency/stability, HTTP security headers & CORS, OWASP injection/traversal/XSS defense, microservice zero-trust auth/RBAC, malformed-input error sanitization, DoS/rate-limit resilience, FERPA cache/log hygiene, and TDD/type-check verification.'
+      );
+      expect(rubric?.passingScore).toBe(0.85);
+      expect(Object.keys(rubric?.questions ?? {})).toHaveLength(11);
+
+      expect(rubric?.questions.synthetic_journeys_and_browser_rum_verified).toMatchObject({
+        type: 'noul',
+        minProbability: 0.9,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.concurrent_load_latency_and_stability_verified).toMatchObject({
+        type: 'noul',
+        minProbability: 0.9,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.http_security_headers_and_cors_hardened).toMatchObject({
+        type: 'noul',
+        minProbability: 0.95,
+        hardGate: true,
+        weight: 2.0,
+      });
+      expect(rubric?.questions.owasp_injection_traversal_and_xss_defended).toMatchObject({
+        type: 'noul',
+        minProbability: 0.95,
+        hardGate: true,
+        weight: 2.0,
+      });
+      expect(rubric?.questions.microservice_authn_rbac_and_zero_trust_enforced).toMatchObject({
+        type: 'noul',
+        minProbability: 0.95,
+        hardGate: true,
+        weight: 2.0,
+      });
+      expect(rubric?.questions.error_sanitization_and_malformed_input_safe).toMatchObject({
+        type: 'noul',
+        minProbability: 0.95,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.dos_payload_timeout_and_rate_limit_resilient).toMatchObject({
+        type: 'noul',
+        minProbability: 0.9,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.ferpa_cache_and_log_privacy_enforced).toMatchObject({
+        type: 'noul',
+        minProbability: 0.95,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.tdd_and_typecheck_verification_green).toMatchObject({
+        type: 'noul',
+        minProbability: 0.9,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.security_perf_readiness_tier).toMatchObject({
+        type: 'choice',
+        passingChoices: ['production_hardened'],
+        minConfidence: 0.8,
+        hardGate: true,
+        weight: 1.5,
+      });
+      if (rubric?.questions.security_perf_readiness_tier.type === 'choice') {
+        expect(Object.keys(rubric.questions.security_perf_readiness_tier.criteria)).toEqual([
+          'production_hardened',
+          'conditional_hardened',
+          'vulnerable_blocked',
+        ]);
+      }
+      expect(rubric?.questions.testing_completeness_level).toMatchObject({
+        type: 'score',
+        minScore: 0.75,
+        weight: 1.0,
+      });
+      if (rubric?.questions.testing_completeness_level.type === 'score') {
+        expect(rubric.questions.testing_completeness_level.criteria).toHaveLength(4);
+      }
+    });
+
+    it('returns PROCEED when all 11 questions satisfy thresholds and weighted score >= 0.85', async () => {
+      const mockFetch = createMockFetch({
+        success: true,
+        result: passingAnswers,
+      });
+
+      const scorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        rubric: JevDoDRubrics.splunkSyntheticPerfSecurityDoD,
+        fetchImpl: mockFetch,
+      });
+
+      const result = await scorer.score({ syntheticRun: 'green', owaspScan: 'clean' }, undefined);
+
+      expect(result.passed).toBe(true);
+      expect(result.score).toBeGreaterThanOrEqual(0.85);
+      expect(result.metadata?.rubricId).toBe('splunk-synthetic-perf-security-dod');
+      expect(result.metadata?.decisionAction).toBe('PROCEED' as JevDecisionAction);
+      expect(result.metadata?.hardGateFailures).toEqual([]);
+      expect(result.breakdown?.testing_completeness_level).toBe(1.0);
+    });
+
+    it('returns BLOCK when a security noul hard gate < 0.50 even if weighted overall score >= 0.85', async () => {
+      // Total weights = 17.5. Setting owasp_injection_traversal_and_xss_defended (w=2.0) = 0.20
+      // and all other questions to 1.0 => (15.5 + 0.4) / 17.5 = 0.9086 >= 0.85 passingScore.
+      const mockFetch = createMockFetch({
+        success: true,
+        result: {
+          synthetic_journeys_and_browser_rum_verified: 1.0,
+          concurrent_load_latency_and_stability_verified: 1.0,
+          http_security_headers_and_cors_hardened: 1.0,
+          owasp_injection_traversal_and_xss_defended: 0.2,
+          microservice_authn_rbac_and_zero_trust_enforced: 1.0,
+          error_sanitization_and_malformed_input_safe: 1.0,
+          dos_payload_timeout_and_rate_limit_resilient: 1.0,
+          ferpa_cache_and_log_privacy_enforced: 1.0,
+          tdd_and_typecheck_verification_green: 1.0,
+          security_perf_readiness_tier: { choice: 'production_hardened', confidence: 1.0 },
+          testing_completeness_level: 4,
+        },
+      });
+
+      const scorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        rubric: JevDoDRubrics.splunkSyntheticPerfSecurityDoD,
+        fetchImpl: mockFetch,
+      });
+
+      const result = await scorer.score({ owaspViolation: 'sql-injection' }, undefined);
+
+      expect(result.score).toBeGreaterThanOrEqual(0.85);
+      expect(result.passed).toBe(false);
+      expect(result.metadata?.decisionAction).toBe('BLOCK' as JevDecisionAction);
+      expect(result.metadata?.hardGateFailures).toEqual([
+        'owasp_injection_traversal_and_xss_defended',
+      ]);
+    });
+
+    it('returns BLOCK when security_perf_readiness_tier selects conditional_hardened or vulnerable_blocked', async () => {
+      for (const disallowedChoice of ['conditional_hardened', 'vulnerable_blocked']) {
+        const mockFetch = createMockFetch({
+          success: true,
+          result: {
+            ...passingAnswers,
+            security_perf_readiness_tier: {
+              choice: disallowedChoice,
+              confidence: 0.95,
+              probabilities: {
+                [disallowedChoice]: 0.95,
+                production_hardened: 0.05,
+              },
+            },
+          },
+        });
+
+        const scorer = new JevScorer({
+          accountId: 'acc-123',
+          apiToken: 'tok-456',
+          rubric: JevDoDRubrics.splunkSyntheticPerfSecurityDoD,
+          fetchImpl: mockFetch,
+        });
+
+        const result = await scorer.score({ readiness: disallowedChoice }, undefined);
+
+        expect(result.passed).toBe(false);
+        expect(result.metadata?.decisionAction).toBe('BLOCK' as JevDecisionAction);
+        expect(result.metadata?.hardGateFailures).toEqual(['security_perf_readiness_tier']);
+        expect(result.breakdown?.security_perf_readiness_tier).toBe(0);
+      }
+    });
+
+    it('normalizes testing_completeness_level for both 1..4 ordinal and clef-2 0-based legend scores', async () => {
+      const ordinalFetch = createMockFetch({
+        success: true,
+        result: {
+          ...passingAnswers,
+          testing_completeness_level: 3, // (3 - 1) / (4 - 1) = 2/3
+        },
+      });
+
+      const ordinalScorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        rubric: JevDoDRubrics.splunkSyntheticPerfSecurityDoD,
+        fetchImpl: ordinalFetch,
+      });
+
+      const ordinalResult = await ordinalScorer.score({ mode: 'ordinal' }, undefined);
+      expect(ordinalResult.breakdown?.testing_completeness_level).toBeCloseTo(2 / 3, 4);
+      expect(ordinalResult.passed).toBe(true);
+
+      const clefFetch = createMockFetch({
+        success: true,
+        result: {
+          model: 'clef-2',
+          answers: {
+            synthetic_journeys_and_browser_rum_verified: { type: 'noul', noul: 0.96 },
+            concurrent_load_latency_and_stability_verified: { type: 'noul', noul: 0.95 },
+            http_security_headers_and_cors_hardened: { type: 'noul', noul: 0.98 },
+            owasp_injection_traversal_and_xss_defended: { type: 'noul', noul: 0.99 },
+            microservice_authn_rbac_and_zero_trust_enforced: { type: 'noul', noul: 0.98 },
+            error_sanitization_and_malformed_input_safe: { type: 'noul', noul: 0.97 },
+            dos_payload_timeout_and_rate_limit_resilient: { type: 'noul', noul: 0.94 },
+            ferpa_cache_and_log_privacy_enforced: { type: 'noul', noul: 0.98 },
+            tdd_and_typecheck_verification_green: { type: 'noul', noul: 0.96 },
+            security_perf_readiness_tier: {
+              choice: 'production_hardened',
+              confidence: 0.91,
+            },
+            testing_completeness_level: {
+              type: 'score',
+              score: 2.4,
+              legend: { '0': 'Minimal', '1': 'Partial', '2': 'Strong', '3': 'Exhaustive' },
+            },
+          },
+        },
+      });
+
+      const clefScorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        model: '@cf/cloudflare/clef-2',
+        rubric: JevDoDRubrics.splunkSyntheticPerfSecurityDoD,
+        fetchImpl: clefFetch,
+      });
+
+      const clefResult = await clefScorer.score({ mode: 'clef-2' }, undefined);
+      expect(clefResult.passed).toBe(true);
+      expect(clefResult.breakdown?.testing_completeness_level).toBeCloseTo(2.4 / 3, 4);
+      expect(clefResult.metadata?.decisionAction).toBe('PROCEED' as JevDecisionAction);
+    });
+  });
+
+  describe('wire model resolution for clef-omni, clef-2, and typesafe/jev', () => {
+    const passingEnvAnswers = {
+      no_committed_secrets: { type: 'noul', noul: 0.99 },
+      zod_schema_aligned: { type: 'noul', noul: 0.96 },
+      required_service_urls_present: { type: 'noul', noul: 0.95 },
+      env_completeness_level: {
+        type: 'score',
+        score: 2.85,
+        legend: { '0': 'None', '1': 'Partial', '2': 'Good', '3': 'Complete' },
+      },
+    };
+
+    it.each([
+      '@cf/cloudflare/clef-omni',
+      '@cf/typesafe/clef-omni',
+      'clef-omni',
+    ])(
+      'sends wire payload.model="clef-omni" for %s and parses clef-omni response envelope',
+      async (configuredModel) => {
+        const mockFetch = createMockFetch({
+          result: {
+            model: 'clef-omni',
+            answers: passingEnvAnswers,
+          },
+          success: true,
+        });
+
+        const scorer = new JevScorer({
+          accountId: 'acc-123',
+          apiToken: 'tok-456',
+          model: configuredModel,
+          rubric: JevDoDRubrics.envConfigDoD,
+          fetchImpl: mockFetch,
+        });
+
+        const stateInput = { envChecked: true, leakedKeys: 0 };
+        const result = await scorer.score(stateInput, undefined);
+
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        const [url, init] = mockFetch.mock.calls[0];
+        expect(url).toBe(
+          `https://api.cloudflare.com/client/v4/accounts/acc-123/ai/run/${configuredModel}`
+        );
+
+        const parsedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        expect(parsedBody).toEqual({
+          model: 'clef-omni',
+          ...buildJevPayload(JevDoDRubrics.envConfigDoD, stateInput),
+        });
+        expect(parsedBody.model).toBe('clef-omni');
+
+        expect(result.passed).toBe(true);
+        expect(result.metadata?.model).toBe(configuredModel);
+        expect(result.metadata?.decisionAction).toBe('PROCEED' as JevDecisionAction);
+        expect(result.breakdown?.no_committed_secrets).toBeCloseTo(0.99, 4);
+        expect(result.breakdown?.zod_schema_aligned).toBeCloseTo(0.96, 4);
+        expect(result.breakdown?.required_service_urls_present).toBeCloseTo(0.95, 4);
+        expect(result.breakdown?.env_completeness_level).toBeCloseTo(2.85 / 3, 4);
+      }
+    );
+
+    it.each(['@cf/cloudflare/clef-2', '@cf/typesafe/clef2', 'clef-2'])(
+      'sends wire payload.model="clef-2" for %s',
+      async (configuredModel) => {
+        const mockFetch = createMockFetch({
+          result: {
+            model: 'clef-2',
+            answers: passingEnvAnswers,
+          },
+          success: true,
+        });
+
+        const scorer = new JevScorer({
+          accountId: 'acc-123',
+          apiToken: 'tok-456',
+          model: configuredModel,
+          rubric: JevDoDRubrics.envConfigDoD,
+          fetchImpl: mockFetch,
+        });
+
+        const stateInput = { envChecked: true };
+        const result = await scorer.score(stateInput, undefined);
+
+        const [url, init] = mockFetch.mock.calls[0];
+        expect(url).toBe(
+          `https://api.cloudflare.com/client/v4/accounts/acc-123/ai/run/${configuredModel}`
+        );
+
+        const parsedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        expect(parsedBody).toEqual({
+          model: 'clef-2',
+          ...buildJevPayload(JevDoDRubrics.envConfigDoD, stateInput),
+        });
+        expect(parsedBody.model).toBe('clef-2');
+        expect(result.passed).toBe(true);
+      }
+    );
+
+    it.each(['@cf/typesafe/jev-1.14.0', 'typesafe/jev'])(
+      'omits wire payload.model for legacy %s model to keep jev behavior intact',
+      async (configuredModel) => {
+        const mockFetch = createMockFetch({
+          success: true,
+          result: {
+            no_committed_secrets: 0.99,
+            zod_schema_aligned: 0.95,
+            required_service_urls_present: 0.94,
+            env_completeness_level: 4,
+          },
+        });
+
+        const scorer = new JevScorer({
+          accountId: 'acc-123',
+          apiToken: 'tok-456',
+          model: configuredModel,
+          rubric: JevDoDRubrics.envConfigDoD,
+          fetchImpl: mockFetch,
+        });
+
+        const stateInput = { envChecked: true };
+        const result = await scorer.score(stateInput, undefined);
+
+        const [url, init] = mockFetch.mock.calls[0];
+        expect(url).toBe(
+          `https://api.cloudflare.com/client/v4/accounts/acc-123/ai/run/${configuredModel}`
+        );
+
+        const parsedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        expect(parsedBody).not.toHaveProperty('model');
+        expect(parsedBody).toEqual(buildJevPayload(JevDoDRubrics.envConfigDoD, stateInput));
+        expect(result.passed).toBe(true);
+        expect(result.metadata?.decisionAction).toBe('PROCEED' as JevDecisionAction);
+      }
+    );
+  });
+
+  describe('uatCompletenessDoD rubric (#7 - Round 5 14-dimension amendment)', () => {
+    const passingUatAnswers = {
+      student_workflows_verified: { type: 'noul', noul: 0.97 },
+      coach_workflows_verified: { type: 'noul', noul: 0.96 },
+      admin_workflows_verified: { type: 'noul', noul: 0.96 },
+      compliance_workflows_verified: { type: 'noul', noul: 0.97 },
+      live_services_db_and_css_verified: { type: 'noul', noul: 0.98 },
+      authenticated_browser_uat_complete: { type: 'noul', noul: 0.97 },
+      all_cards_widgets_blocks_inspected: { type: 'noul', noul: 0.95 },
+      zero_unhandled_runtime_errors: { type: 'noul', noul: 0.98 },
+      rbac_and_security_guards_verified: { type: 'noul', noul: 0.99 },
+      typecheck_and_behavioral_tdd_green: { type: 'noul', noul: 0.97 },
+      multi_zone_and_route_boundaries_verified: { type: 'noul', noul: 0.96 },
+      prisma_persistence_and_real_apis_verified: { type: 'noul', noul: 0.95 },
+      uat_readiness_tier: {
+        type: 'choice',
+        choice: 'uat_complete',
+        confidence: 0.94,
+        probabilities: {
+          uat_complete: 0.94,
+          conditional_pass: 0.05,
+          blocked: 0.01,
+        },
+      },
+      uat_completeness_level: {
+        type: 'score',
+        score: 2.9,
+        legend: { '0': 'Minimal', '1': 'Partial', '2': 'Audited', '3': 'Exhaustive' },
+      },
+    };
+
+    it('includes all 14 dimensions with exact Round 5 hard-gate configuration', () => {
+      const rubric = getJevDoDRubricById('uat-completeness-dod');
+      expect(rubric).toBeDefined();
+      expect(rubric).toBe(JevDoDRubrics.uatCompletenessDoD);
+      expect(rubric?.passingScore).toBe(0.85);
+      expect(Object.keys(rubric?.questions ?? {})).toHaveLength(14);
+
+      expect(rubric?.questions.multi_zone_and_route_boundaries_verified).toMatchObject({
+        type: 'noul',
+        minProbability: 0.9,
+        hardGate: true,
+        weight: 1.5,
+      });
+      expect(rubric?.questions.prisma_persistence_and_real_apis_verified).toMatchObject({
+        type: 'noul',
+        minProbability: 0.9,
+        hardGate: true,
+        weight: 1.5,
+      });
+    });
+
+    it('returns PROCEED on a realistic @cf/cloudflare/clef-omni response when all 14 dimensions pass', async () => {
+      const mockFetch = createMockFetch({
+        result: {
+          model: 'clef-omni',
+          answers: passingUatAnswers,
+        },
+        success: true,
+      });
+
+      const scorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        model: '@cf/cloudflare/clef-omni',
+        rubric: JevDoDRubrics.uatCompletenessDoD,
+        fetchImpl: mockFetch,
+      });
+
+      const result = await scorer.score({ round: 5, allRolesVerified: true }, undefined);
+
+      const parsedBody = JSON.parse(String(mockFetch.mock.calls[0][1]?.body)) as Record<
+        string,
+        unknown
+      >;
+      expect(parsedBody.model).toBe('clef-omni');
+      expect(Object.keys(parsedBody.questions as Record<string, unknown>)).toHaveLength(14);
+
+      expect(result.passed).toBe(true);
+      expect(result.score).toBeGreaterThanOrEqual(0.85);
+      expect(result.metadata?.decisionAction).toBe('PROCEED' as JevDecisionAction);
+      expect(result.metadata?.hardGateFailures).toEqual([]);
+      expect(result.breakdown?.multi_zone_and_route_boundaries_verified).toBeCloseTo(0.96, 4);
+      expect(result.breakdown?.prisma_persistence_and_real_apis_verified).toBeCloseTo(0.95, 4);
+      expect(result.breakdown?.uat_completeness_level).toBeCloseTo(2.9 / 3, 4);
+    });
+
+    it.each([
+      'multi_zone_and_route_boundaries_verified',
+      'prisma_persistence_and_real_apis_verified',
+    ])(
+      'blocks when Round 5 hard gate %s < 0.50 even if weighted overall score >= 0.85',
+      async (failingGateKey) => {
+        const mockFetch = createMockFetch({
+          result: {
+            model: 'clef-omni',
+            answers: {
+              ...passingUatAnswers,
+              [failingGateKey]: { type: 'noul', noul: 0.2 },
+            },
+          },
+          success: true,
+        });
+
+        const scorer = new JevScorer({
+          accountId: 'acc-123',
+          apiToken: 'tok-456',
+          model: '@cf/cloudflare/clef-omni',
+          rubric: JevDoDRubrics.uatCompletenessDoD,
+          fetchImpl: mockFetch,
+        });
+
+        const result = await scorer.score({ round: 5, failed: failingGateKey }, undefined);
+
+        expect(result.score).toBeGreaterThanOrEqual(0.85);
+        expect(result.passed).toBe(false);
+        expect(result.metadata?.decisionAction).toBe('BLOCK' as JevDecisionAction);
+        expect(result.metadata?.hardGateFailures).toEqual([failingGateKey]);
+      }
+    );
+
+    it('returns ESCALATE_TO_HUMAN when a Round 5 hard gate is borderline (0.50 <= p < 0.90)', async () => {
+      const mockFetch = createMockFetch({
+        result: {
+          model: 'clef-omni',
+          answers: {
+            ...passingUatAnswers,
+            prisma_persistence_and_real_apis_verified: { type: 'noul', noul: 0.78 },
+          },
+        },
+        success: true,
+      });
+
+      const scorer = new JevScorer({
+        accountId: 'acc-123',
+        apiToken: 'tok-456',
+        model: '@cf/cloudflare/clef-omni',
+        rubric: JevDoDRubrics.uatCompletenessDoD,
+        fetchImpl: mockFetch,
+      });
+
+      const result = await scorer.score({ round: 5, borderline: true }, undefined);
+
+      expect(result.passed).toBe(false);
+      expect(result.metadata?.decisionAction).toBe('ESCALATE_TO_HUMAN' as JevDecisionAction);
+      expect(result.metadata?.hardGateFailures).toEqual([
+        'prisma_persistence_and_real_apis_verified',
+      ]);
     });
   });
 });

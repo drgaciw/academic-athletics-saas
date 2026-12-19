@@ -16,9 +16,14 @@ import {
 } from '@aah/auth'
 import {
   createLogger,
+  createErrorHandler,
   requestLogger,
   errorLogger,
   successResponse,
+  securityHeadersMiddleware,
+  parseAllowedOrigins,
+  startNodeServer,
+  shouldStartNodeServer,
 } from '@aah/api-utils'
 import { validateEnv, supportServiceEnvSchema } from '@aah/config/env'
 import tutoring from './routes/tutoring'
@@ -58,6 +63,8 @@ const logger = createLogger('support-service', {
 
 const app = new Hono()
 
+app.use('*', securityHeadersMiddleware())
+
 app.use('*', correlationMiddleware({
   headerName: 'X-Correlation-ID',
   includeInResponse: true,
@@ -67,7 +74,7 @@ app.use('*', requestLogger(logger))
 app.use('*', errorLogger(logger))
 
 app.use('*', cors({
-  origin: env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()),
+  origin: parseAllowedOrigins(env.ALLOWED_ORIGINS, { credentials: env.CORS_CREDENTIALS }),
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowHeaders: [
     'Content-Type',
@@ -82,8 +89,7 @@ app.use('*', cors({
 app.use('*', rateLimitMiddleware({
   windowMs: env.RATE_LIMIT_WINDOW,
   max: env.RATE_LIMIT_MAX_REQUESTS,
-  maxAuthenticated: 200,
-  maxAdmin: 1000,
+  skip: (c) => c.req.path === '/health' || c.req.path.startsWith('/api/'),
 }))
 
 app.get('/health', (c) => {
@@ -117,6 +123,12 @@ app.get('/info', (c) => {
 })
 
 app.use('/api/*', requireAuth())
+app.use('/api/*', rateLimitMiddleware({
+  windowMs: env.RATE_LIMIT_WINDOW,
+  max: env.RATE_LIMIT_MAX_REQUESTS,
+  maxAuthenticated: 200,
+  maxAdmin: 1000,
+}))
 
 app.route('/api/support/tutoring', tutoring)
 app.route('/api/support/study-hall', studyHall)
@@ -139,29 +151,15 @@ app.notFound((c) => {
   }, 404)
 })
 
-app.onError((err, c) => {
-  const correlationId = getCorrelationId(c)
-
-  logger.error('Unhandled error', err, {
-    correlationId,
-    path: c.req.path,
-    method: c.req.method,
-  })
-
-  return c.json({
-    success: false,
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: env.NODE_ENV === 'production'
-        ? 'An unexpected error occurred'
-        : err.message,
-      timestamp: new Date().toISOString(),
-      requestId: correlationId,
-    },
-  }, 500)
-})
+app.onError(createErrorHandler(logger))
 
 const port = parseInt(process.env.PORT || '3005', 10)
+
+if (shouldStartNodeServer()) {
+  startNodeServer(app.fetch, port)
+  console.log(`🚀 Support Service running on http://localhost:${port}`)
+  console.log(`📊 Health check: http://localhost:${port}/health`)
+}
 
 export default {
   port,

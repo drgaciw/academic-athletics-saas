@@ -11,6 +11,7 @@ import {
   ForbiddenError,
 } from "@aah/api-utils";
 import { z } from "zod";
+import { assertCanAccessStudentAdvising } from "../middleware/studentAccess";
 
 const routes = new Hono();
 
@@ -33,7 +34,7 @@ routes.post(
   "/recommend",
   validateRequest(recommendSchema, "json"),
   async (c) => {
-    const _currentUser = getUser(c);
+    const currentUser = getUser(c);
     const correlationId = c.get("correlationId") as string | undefined;
     const data = c.get("validated_json") as z.infer<typeof recommendSchema>;
 
@@ -44,6 +45,8 @@ routes.post(
         "You do not have permission to get recommendations",
       );
     }
+
+    assertCanAccessStudentAdvising(currentUser, data.studentId);
 
     // Mock recommendations (integrate with AI Service in production)
     return c.json(

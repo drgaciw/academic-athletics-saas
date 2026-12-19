@@ -29,15 +29,17 @@ describe('assertStudentProfileAccess', () => {
     jest.clearAllMocks()
   })
 
-  it('allows staff roles without a profile lookup', async () => {
-    mockGetUser.mockReturnValue({
-      clerkId: 'clerk_staff',
-      role: 'COACH',
-    })
+  it('allows staff roles including Prisma STAFF without a profile lookup', async () => {
+    for (const role of ['COACH', 'STAFF', 'ADMIN', 'COMPLIANCE']) {
+      mockGetUser.mockReturnValue({
+        clerkId: `clerk_${role}`,
+        role,
+      })
 
-    await expect(
-      assertStudentProfileAccess({} as never, 'profile-any')
-    ).resolves.toBeUndefined()
+      await expect(
+        assertStudentProfileAccess({} as never, 'profile-any')
+      ).resolves.toBeUndefined()
+    }
     expect(mockFindUnique).not.toHaveBeenCalled()
   })
 
@@ -69,6 +71,6 @@ describe('assertStudentProfileAccess', () => {
     ).rejects.toMatchObject({
       statusCode: 403,
       code: 'FORBIDDEN',
-    } satisfies Partial<AppError>)
+    } satisfies { statusCode: number; code: string })
   })
 })

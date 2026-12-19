@@ -3,6 +3,7 @@
  * Provides standardized error classes and helpers for consistent error handling
  */
 
+import { HTTPException } from 'hono/http-exception';
 import type { ErrorCategory, ErrorCode, ErrorResponse } from '../types';
 
 /**
@@ -188,6 +189,63 @@ export const HttpStatus = {
   GATEWAY_TIMEOUT: 504,
 } as const;
 
+interface HttpExceptionLike extends Error {
+  status: number;
+}
+
+interface ZodErrorLike extends Error {
+  issues?: Array<{
+    path?: Array<string | number>;
+    message?: string;
+    code?: string;
+  }>;
+}
+
+function isHttpException(error: unknown): error is HttpExceptionLike {
+  if (error instanceof HTTPException) {
+    return true;
+  }
+  return (
+    error instanceof Error &&
+    error.name === 'HTTPException' &&
+    typeof (error as { status?: unknown }).status === 'number'
+  );
+}
+
+function isZodError(error: unknown): error is ZodErrorLike {
+  return error instanceof Error && error.name === 'ZodError';
+}
+
+function mapHttpExceptionMetadata(
+  status: number,
+  message: string
+): { code: ErrorCode; category: ErrorCategory } {
+  switch (status) {
+    case 400:
+      return {
+        code: /json/i.test(message) ? 'INVALID_JSON' : 'BAD_REQUEST',
+        category: 'VALIDATION' as ErrorCategory,
+      };
+    case 401:
+      return { code: 'AUTH_UNAUTHORIZED', category: 'AUTH' as ErrorCategory };
+    case 403:
+      return { code: 'AUTH_FORBIDDEN', category: 'FORBIDDEN' as ErrorCategory };
+    case 404:
+      return { code: 'NOT_FOUND_RESOURCE', category: 'NOT_FOUND' as ErrorCategory };
+    case 409:
+      return { code: 'CONFLICT_STATE', category: 'CONFLICT' as ErrorCategory };
+    case 413:
+      return { code: 'PAYLOAD_TOO_LARGE', category: 'VALIDATION' as ErrorCategory };
+    case 429:
+      return { code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMIT' as ErrorCategory };
+    default:
+      if (status >= 500) {
+        return { code: 'SERVER_ERROR', category: 'SERVER' as ErrorCategory };
+      }
+      return { code: 'BAD_REQUEST', category: 'VALIDATION' as ErrorCategory };
+  }
+}
+
 /**
  * Error response formatter
  * Converts any error into a standardized ErrorResponse format
@@ -197,24 +255,91 @@ export function formatErrorResponse(
   requestId?: string,
   path?: string
 ): ErrorResponse {
+  const isProd = process.env.NODE_ENV === 'production';
+
   if (error instanceof AppError) {
+    const json = error.toJSON();
+    const shouldSanitize = !error.isOperational && error.statusCode >= 500 && isProd;
+
     return {
       success: false,
       error: {
-        ...error.toJSON(),
+        code: json.code,
+        message: shouldSanitize ? 'An unexpected error occurred' : json.message,
+        category: json.category,
+        ...(shouldSanitize ? {} : json.details !== undefined ? { details: json.details } : {}),
+        timestamp: json.timestamp,
         requestId,
         path,
       },
     };
   }
 
-  // Handle standard Error objects
+  if (isHttpException(error)) {
+    const status = error.status;
+    const rawMessage = error.message || 'Request failed';
+    const { code, category } = mapHttpExceptionMetadata(status, rawMessage);
+    const shouldSanitize = status >= 500 && isProd;
+
+    return {
+      success: false,
+      error: {
+        code,
+        message: shouldSanitize ? 'An unexpected error occurred' : rawMessage,
+        category,
+        timestamp: new Date().toISOString(),
+        requestId,
+        path,
+      },
+    };
+  }
+
+  if (error instanceof SyntaxError) {
+    return {
+      success: false,
+      error: {
+        code: 'INVALID_JSON',
+        message: 'Malformed JSON in request body',
+        category: 'VALIDATION' as ErrorCategory,
+        timestamp: new Date().toISOString(),
+        requestId,
+        path,
+      },
+    };
+  }
+
+  if (isZodError(error)) {
+    const details = Array.isArray(error.issues)
+      ? error.issues.map((issue) => ({
+          path: Array.isArray(issue.path) ? issue.path.join('.') : '',
+          message: issue.message,
+          code: issue.code,
+        }))
+      : undefined;
+
+    return {
+      success: false,
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Validation failed',
+        category: 'VALIDATION' as ErrorCategory,
+        ...(details !== undefined ? { details } : {}),
+        timestamp: new Date().toISOString(),
+        requestId,
+        path,
+      },
+    };
+  }
+
+  // Handle standard Error objects (never expose stack; sanitize message in production)
   if (error instanceof Error) {
     return {
       success: false,
       error: {
         code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred',
+        message: isProd
+          ? 'An unexpected error occurred'
+          : error.message || 'An unexpected error occurred',
         category: 'SERVER' as ErrorCategory,
         timestamp: new Date().toISOString(),
         requestId,
@@ -244,6 +369,12 @@ export function isOperationalError(error: unknown): boolean {
   if (error instanceof AppError) {
     return error.isOperational;
   }
+  if (isHttpException(error)) {
+    return error.status < 500;
+  }
+  if (error instanceof SyntaxError || isZodError(error)) {
+    return true;
+  }
   return false;
 }
 
@@ -253,6 +384,12 @@ export function isOperationalError(error: unknown): boolean {
 export function getStatusCode(error: unknown): number {
   if (error instanceof AppError) {
     return error.statusCode;
+  }
+  if (isHttpException(error)) {
+    return error.status;
+  }
+  if (error instanceof SyntaxError || isZodError(error)) {
+    return HttpStatus.BAD_REQUEST;
   }
   return HttpStatus.INTERNAL_SERVER_ERROR;
 }

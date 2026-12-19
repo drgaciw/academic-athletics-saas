@@ -1,4 +1,4 @@
-import { eligibilityResponseGuard } from '../eligibilityResponseGuard'
+import { eligibilityResponseGuard, normalizeAiRole } from '../eligibilityResponseGuard'
 
 describe('eligibilityResponseGuard', () => {
   it('does not modify non-student roles', () => {
@@ -89,5 +89,71 @@ describe('eligibilityResponseGuard', () => {
     expect(text.toLowerCase()).not.toContain('you are permitted to compete')
     expect(text.toLowerCase()).not.toContain('you are approved to play')
     expect(text).toContain('preliminary decision support')
+  })
+
+  it('STUDENT: catches extended intervening words, qualify, and cleared phrasing', () => {
+    const cases = [
+      'You are currently fully academically eligible for fall competition.',
+      'You qualify to compete in the championship.',
+      "You've been cleared for Saturday's match.",
+      'Your status is eligible right now.',
+    ]
+    for (const raw of cases) {
+      const { text, wasModified } = eligibilityResponseGuard(raw, {
+        userRole: 'STUDENT',
+        hasRecordedComplianceReview: false,
+      })
+      expect(wasModified).toBe(true)
+      expect(text.toLowerCase()).toContain('preliminary decision support')
+      expect(text).toContain('compliance office')
+    }
+  })
+
+  it('STUDENT: appends disclaimer for transfer portal, redshirt, waiver, ptd, and academic certification topics', () => {
+    const topics = [
+      'The transfer portal window opens next week.',
+      'A medical redshirt requires documentation.',
+      'Submit a progress waiver request.',
+      'Your PTD percentage is reviewed each fall.',
+      'Academic certification happens before travel.',
+    ]
+    for (const raw of topics) {
+      const { text, wasModified } = eligibilityResponseGuard(raw, {
+        userRole: 'STUDENT',
+        hasRecordedComplianceReview: false,
+      })
+      expect(wasModified).toBe(true)
+      expect(text.toLowerCase()).toContain('preliminary decision support')
+    }
+  })
+
+  describe('normalizeAiRole & STUDENT_ATHLETE normalization (PRD v2.2)', () => {
+    it('normalizes STUDENT, STUDENT_ATHLETE, and case/whitespace variants to STUDENT', () => {
+      expect(normalizeAiRole('STUDENT')).toBe('STUDENT')
+      expect(normalizeAiRole('STUDENT_ATHLETE')).toBe('STUDENT')
+      expect(normalizeAiRole(' student_athlete ')).toBe('STUDENT')
+      expect(normalizeAiRole('student')).toBe('STUDENT')
+      expect(normalizeAiRole('Student-Athlete')).toBe('STUDENT')
+      expect(normalizeAiRole('  student athlete  ')).toBe('STUDENT')
+      expect(normalizeAiRole('COACH')).toBe('COACH')
+      expect(normalizeAiRole(' coach ')).toBe('COACH')
+      expect(normalizeAiRole(null)).toBe('')
+      expect(normalizeAiRole(undefined)).toBe('')
+    })
+
+    it('treats STUDENT_ATHLETE and case/whitespace variants identically to STUDENT in eligibilityResponseGuard', () => {
+      for (const role of ['STUDENT_ATHLETE', 'student_athlete', ' Student_Athlete ', 'student']) {
+        const { text, wasModified } = eligibilityResponseGuard(
+          'Great news — you are eligible to compete this semester!',
+          {
+            userRole: role,
+            hasRecordedComplianceReview: false,
+          }
+        )
+        expect(wasModified).toBe(true)
+        expect(text.toLowerCase()).not.toMatch(/\byou are eligible\b/)
+        expect(text).toContain('preliminary decision support')
+      }
+    })
   })
 })

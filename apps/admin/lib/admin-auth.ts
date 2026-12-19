@@ -2,7 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { prisma, type UserRole } from '@aah/database';
 import { redirect } from 'next/navigation';
 
-const ADMIN_ROLES = new Set<UserRole>(['ADMIN', 'STAFF']);
+const ADMIN_ROLES = new Set<UserRole>(['ADMIN', 'STAFF', 'COMPLIANCE']);
 
 async function getAdminAccessStatus(): Promise<'unauthenticated' | 'forbidden' | 'authorized'> {
   const { userId } = await auth();

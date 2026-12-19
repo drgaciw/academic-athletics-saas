@@ -19,6 +19,22 @@ describe('parseRssItems', () => {
     expect(items[0]?.title).toBe('Test Title')
     expect(items[0]?.link).toBe('https://example.com/a')
   })
+
+  it('parses Atom <entry> feeds with href links and updated dates', () => {
+    const atom = `<?xml version="1.0" encoding="utf-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <title>NCAA Transfer Portal Window Update</title>
+        <link rel="alternate" href="https://www.ncaa.org/atom/entry-1" />
+        <updated>2026-12-19T12:00:00Z</updated>
+      </entry>
+    </feed>`
+    const items = parseRssItems(atom)
+    expect(items).toHaveLength(1)
+    expect(items[0]?.title).toBe('NCAA Transfer Portal Window Update')
+    expect(items[0]?.link).toBe('https://www.ncaa.org/atom/entry-1')
+    expect(items[0]?.pubDate).toBe('2026-12-19T12:00:00Z')
+  })
 })
 
 describe('normalizeFeedForHash', () => {

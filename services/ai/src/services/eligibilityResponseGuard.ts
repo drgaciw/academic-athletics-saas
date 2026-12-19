@@ -1,8 +1,11 @@
 const BLOCKED_PHRASE_PATTERNS: RegExp[] = [
-  /\byou(?:\s+are|(?:'|\u2019)?re)(?:\s+\w+){0,2}\s+eligible\b/gi,
-  /\byou(?:\s+are|(?:'|\u2019)?re)(?:\s+\w+){0,2}\s+ineligible\b/gi,
-  /\byou (?:can|may)(?:\s+\w+){0,2}\s+(?:play|compete)\b/gi,
-  /\byou(?:\s+are|(?:'|\u2019)?re)(?:\s+\w+){0,2}\s+(?:allowed|permitted|authorized|approved) to\s+(?:play|compete)\b/gi,
+  /\byou(?:\s+are|(?:'|\u2019)?re)(?:\s+\w+){0,5}\s+eligible\b/gi,
+  /\byou(?:\s+are|(?:'|\u2019)?re)(?:\s+\w+){0,5}\s+ineligible\b/gi,
+  /\byou (?:can|may)(?:\s+\w+){0,3}\s+(?:play|compete)\b/gi,
+  /\byou(?:\s+are|(?:'|\u2019)?re)(?:\s+\w+){0,3}\s+(?:allowed|permitted|authorized|approved) to\s+(?:play|compete)\b/gi,
+  /\byou(?:\s+have|(?:'|\u2019)?ve)\s+been\s+cleared\b/gi,
+  /\byou\s+qualify\s+to\s+(?:play|compete)\b/gi,
+  /\byour\s+status\s+is\s+(?:eligible|ineligible|cleared)\b/gi,
   /\bcleared to compete\b/gi,
   /\byou are cleared\b/gi,
   /\bcleared for competition\b/gi,
@@ -23,11 +26,19 @@ export type EligibilityGuardInput = {
   hasRecordedComplianceReview: boolean
 }
 
+export function normalizeAiRole(role?: string | null): string {
+  const normalized = (role ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_')
+  if (normalized === 'STUDENT' || normalized === 'STUDENT_ATHLETE') {
+    return 'STUDENT'
+  }
+  return normalized
+}
+
 export function eligibilityResponseGuard(
   text: string,
   ctx: EligibilityGuardInput
 ): { text: string; wasModified: boolean; reason?: string } {
-  if (ctx.userRole !== 'STUDENT') {
+  if (normalizeAiRole(ctx.userRole) !== 'STUDENT') {
     return { text, wasModified: false }
   }
 
@@ -44,7 +55,7 @@ export function eligibilityResponseGuard(
   }
 
   if (wasModified || shouldAppendDisclaimer(out)) {
-    if (!out.includes('preliminary decision support')) {
+    if (!out.toLowerCase().includes('preliminary decision support')) {
       out = out.trimEnd() + STANDARD_DISCLAIMER
       wasModified = true
     }
@@ -64,6 +75,12 @@ function shouldAppendDisclaimer(text: string): boolean {
     lower.includes('ncaa') ||
     (lower.includes('compliance') && lower.includes('elig')) ||
     lower.includes('progress toward') ||
+    lower.includes('transfer portal') ||
+    lower.includes('redshirt') ||
+    lower.includes('waiver') ||
+    /\bptd\b/.test(lower) ||
+    lower.includes('full-time') ||
+    lower.includes('academic certification') ||
     /\b(?:play|compete)\s+(?:this|next)\s+(?:season|term|semester|year)\b/.test(lower)
   )
 }

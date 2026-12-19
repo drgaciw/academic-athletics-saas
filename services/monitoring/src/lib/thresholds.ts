@@ -77,6 +77,10 @@ export function calculateTrend(
   previous: number,
   threshold: number = 0.1
 ): 'IMPROVING' | 'STABLE' | 'DECLINING' {
+  if (!Number.isFinite(previous) || previous === 0) {
+    if (current === 0) return 'STABLE'
+    return current > 0 ? 'IMPROVING' : 'DECLINING'
+  }
   const change = ((current - previous) / previous) * 100
 
   if (Math.abs(change) < threshold) return 'STABLE'

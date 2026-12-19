@@ -83,6 +83,7 @@ app.post('/', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Travel letter route error:', error);
     return c.json(
       {
@@ -144,6 +145,7 @@ app.post('/preview', async (c) => {
       'Content-Disposition': 'inline; filename="travel-letter-preview.pdf"',
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Travel letter preview error:', error);
     return c.json(
       {
@@ -223,6 +225,7 @@ app.post('/bulk', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Bulk travel letter error:', error);
     return c.json(
       {

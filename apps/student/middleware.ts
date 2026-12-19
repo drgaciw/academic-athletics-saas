@@ -2,7 +2,7 @@ import { authMiddleware, redirectToSignIn, requireRole } from '@aah/auth/middlew
 
 export default authMiddleware({
   basePath: '/student',
-  publicRoutes: ['/sign-in(.*)', '/sign-up(.*)', '/api/health'],
+  publicRoutes: ['/sign-in(.*)', '/sign-up(.*)', '/forbidden', '/api/health'],
   afterAuth(auth, req) {
     if (!auth.userId) {
       return redirectToSignIn({ returnBackUrl: req.url, basePath: '/student' });

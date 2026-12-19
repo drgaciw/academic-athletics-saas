@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
+import { formatPercent, toPercent } from "@/lib/evals/format";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -197,8 +198,8 @@ export default function BaselinesPage() {
     return {
       baseline,
       run,
-      accuracyDelta: run.accuracy - baseline.accuracy,
-      passRateDelta: run.passRate - baseline.passRate,
+      accuracyDelta: toPercent(run.accuracy) - toPercent(baseline.accuracy),
+      passRateDelta: toPercent(run.passRate) - toPercent(baseline.passRate),
       latencyDelta: run.avgLatency - 1200, // Mock baseline latency
       costDelta: run.totalCost - 0.45, // Mock baseline cost
     };
@@ -462,10 +463,10 @@ export default function BaselinesPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    {baseline.accuracy.toFixed(1)}%
+                    {formatPercent(baseline.accuracy)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {baseline.passRate.toFixed(1)}%
+                    {formatPercent(baseline.passRate)}
                   </TableCell>
                   <TableCell className="text-sm text-gray-600">
                     {format(new Date(baseline.createdAt), "MMM d, yyyy")}
@@ -536,8 +537,7 @@ export default function BaselinesPage() {
                 <option value="">Choose a run...</option>
                 {runs.map((run) => (
                   <option key={run.id} value={run.id}>
-                    {run.datasetName} - {run.modelId} ({run.accuracy.toFixed(1)}
-                    % accuracy) -{" "}
+                    {run.datasetName} - {run.modelId} ({formatPercent(run.accuracy)} accuracy) -{" "}
                     {format(new Date(run.createdAt), "MMM d, yyyy")}
                   </option>
                 ))}
@@ -592,10 +592,10 @@ export default function BaselinesPage() {
                     </CardHeader>
                     <CardContent>
                       <p className="text-sm text-gray-600">
-                        Baseline: {comparisonData.baseline.accuracy.toFixed(1)}%
+                        Baseline: {formatPercent(comparisonData.baseline.accuracy)}
                       </p>
                       <p className="text-sm text-gray-600">
-                        Current: {comparisonData.run.accuracy.toFixed(1)}%
+                        Current: {formatPercent(comparisonData.run.accuracy)}
                       </p>
                     </CardContent>
                   </Card>
@@ -618,10 +618,10 @@ export default function BaselinesPage() {
                     </CardHeader>
                     <CardContent>
                       <p className="text-sm text-gray-600">
-                        Baseline: {comparisonData.baseline.passRate.toFixed(1)}%
+                        Baseline: {formatPercent(comparisonData.baseline.passRate)}
                       </p>
                       <p className="text-sm text-gray-600">
-                        Current: {comparisonData.run.passRate.toFixed(1)}%
+                        Current: {formatPercent(comparisonData.run.passRate)}
                       </p>
                     </CardContent>
                   </Card>
@@ -662,8 +662,12 @@ export default function BaselinesPage() {
                               : ""
                         }
                       >
-                        {comparisonData.costDelta > 0 ? "+" : ""}$
-                        {Math.abs(comparisonData.costDelta).toFixed(2)}
+                        {comparisonData.costDelta > 0
+                          ? '+'
+                          : comparisonData.costDelta < 0
+                            ? '-'
+                            : ''}
+                        ${Math.abs(comparisonData.costDelta).toFixed(2)}
                       </CardTitle>
                     </CardHeader>
                     <CardContent>

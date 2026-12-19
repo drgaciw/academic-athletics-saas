@@ -43,7 +43,7 @@ describe('admin DB-backed role guards', () => {
       await expect(requireAdminPageAccess()).rejects.toThrow('NEXT_REDIRECT:/forbidden')
     })
 
-    it.each(['ADMIN', 'STAFF'])('allows DB role %s', async (role) => {
+    it.each(['ADMIN', 'STAFF', 'COMPLIANCE'])('allows DB role %s', async (role) => {
       mockAuth.mockResolvedValue({ userId: 'u1' })
       mockFindUnique.mockResolvedValue({ role })
       await expect(requireAdminPageAccess()).resolves.toBeUndefined()
@@ -63,7 +63,7 @@ describe('admin DB-backed role guards', () => {
       await expect(requireAdminActionAccess()).rejects.toThrow('Forbidden')
     })
 
-    it.each(['ADMIN', 'STAFF'])('allows DB role %s', async (role) => {
+    it.each(['ADMIN', 'STAFF', 'COMPLIANCE'])('allows DB role %s', async (role) => {
       mockAuth.mockResolvedValue({ userId: 'u1' })
       mockFindUnique.mockResolvedValue({ role })
       await expect(requireAdminActionAccess()).resolves.toBeUndefined()

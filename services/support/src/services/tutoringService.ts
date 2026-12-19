@@ -3,11 +3,51 @@ import {
   ITutoringService,
   TutoringSession,
   TutorAvailability,
+  TimeSlot,
   BookTutoringInput,
   TutoringAvailabilityInput,
 } from '../types'
 import { AppError } from '../middleware/errorHandler'
 import { availabilityEngine } from './availabilityEngine'
+import { resolveStudentProfile, resolveStudentUserId } from './studentResolver'
+
+type PrismaSessionWithTutor = {
+  id: string
+  studentId: string
+  tutorId: string
+  subject: string
+  scheduledAt: Date
+  duration: number
+  status: string
+  notes: string | null
+  createdAt: Date
+  updatedAt: Date
+  tutor?: { firstName: string; lastName: string } | null
+}
+
+function mapTutoringSession(row: PrismaSessionWithTutor): TutoringSession {
+  const startTime = new Date(row.scheduledAt)
+  const endTime = new Date(startTime.getTime() + row.duration * 60_000)
+  return {
+    id: row.id,
+    studentId: row.studentId,
+    tutorId: row.tutorId,
+    tutorName: row.tutor
+      ? `${row.tutor.firstName} ${row.tutor.lastName}`.trim()
+      : undefined,
+    subject: row.subject,
+    startTime,
+    endTime,
+    status: row.status as TutoringSession['status'],
+    notes: row.notes ?? undefined,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function timesOverlap(start1: Date, end1: Date, start2: Date, end2: Date): boolean {
+  return start1 < end2 && start2 < end1
+}
 
 export class TutoringService implements ITutoringService {
   async bookSession(data: BookTutoringInput): Promise<TutoringSession> {
@@ -15,7 +55,6 @@ export class TutoringService implements ITutoringService {
       const startTime = new Date(data.startTime)
       const endTime = new Date(data.endTime)
 
-      // Validate times
       if (startTime >= endTime) {
         throw new AppError(
           400,
@@ -24,18 +63,30 @@ export class TutoringService implements ITutoringService {
         )
       }
 
-      // Check if student exists
-      const student = await prisma.studentProfile.findUnique({
-        where: { id: data.studentId },
-      })
+      const duration = Math.round((endTime.getTime() - startTime.getTime()) / 60_000)
+      if (duration <= 0) {
+        throw new AppError(
+          400,
+          'INVALID_TIME_RANGE',
+          'Session duration must be at least 1 minute'
+        )
+      }
 
+      const student = await resolveStudentProfile(data.studentId)
       if (!student) {
         throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
       }
 
-      // Check for conflicts
+      const tutor = await prisma.tutor.findUnique({
+        where: { id: data.tutorId },
+      })
+
+      if (!tutor || !tutor.isActive) {
+        throw new AppError(404, 'TUTOR_NOT_FOUND', 'Tutor not found or inactive')
+      }
+
       const hasConflict = await availabilityEngine.checkConflicts(
-        data.studentId,
+        student.id,
         startTime,
         endTime
       )
@@ -48,9 +99,8 @@ export class TutoringService implements ITutoringService {
         )
       }
 
-      // Check tutor conflicts
       const tutorConflict = await availabilityEngine.checkConflicts(
-        data.tutorId,
+        tutor.id,
         startTime,
         endTime
       )
@@ -63,22 +113,25 @@ export class TutoringService implements ITutoringService {
         )
       }
 
-      // Create tutoring session (mock implementation - adjust based on your schema)
-      // For now, we'll simulate the session creation
-      const session: TutoringSession = {
-        id: crypto.randomUUID(),
-        studentId: data.studentId,
-        tutorId: data.tutorId,
-        subject: data.subject,
-        startTime: startTime,
-        endTime: endTime,
-        status: 'SCHEDULED',
-        notes: data.notes,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      }
+      const created = await prisma.tutoringSession.create({
+        data: {
+          studentId: student.userId,
+          tutorId: tutor.id,
+          userId: tutor.userId ?? undefined,
+          subject: data.subject,
+          scheduledAt: startTime,
+          duration,
+          status: 'SCHEDULED',
+          notes: data.notes,
+        },
+        include: {
+          tutor: {
+            select: { firstName: true, lastName: true },
+          },
+        },
+      })
 
-      return session
+      return mapTutoringSession(created)
     } catch (error) {
       if (error instanceof AppError) {
         throw error
@@ -95,30 +148,64 @@ export class TutoringService implements ITutoringService {
       const startDate = new Date(params.startDate)
       const endDate = new Date(params.endDate)
 
-      // Mock implementation - in production, this would query actual tutor availability
-      const mockTutors: TutorAvailability[] = [
-        {
-          tutorId: 'tutor-001',
-          tutorName: 'Dr. Smith',
-          subject: params.subject || 'Mathematics',
-          availableSlots: await this.generateAvailableSlots(startDate, endDate),
-          totalSessions: 45,
-          averageRating: 4.8,
-        },
-        {
-          tutorId: 'tutor-002',
-          tutorName: 'Prof. Johnson',
-          subject: params.subject || 'Physics',
-          availableSlots: await this.generateAvailableSlots(startDate, endDate),
-          totalSessions: 38,
-          averageRating: 4.6,
-        },
-      ]
+      if (startDate >= endDate) {
+        throw new AppError(
+          400,
+          'INVALID_TIME_RANGE',
+          'endDate must be after startDate'
+        )
+      }
 
-      return params.tutorId
-        ? mockTutors.filter((t) => t.tutorId === params.tutorId)
-        : mockTutors
+      const tutors = await prisma.tutor.findMany({
+        where: {
+          isActive: true,
+          ...(params.tutorId ? { id: params.tutorId } : {}),
+        },
+        orderBy: { lastName: 'asc' },
+      })
+
+      const filteredTutors = params.subject
+        ? tutors.filter((t) =>
+            t.subjects.some((s) =>
+              s.toLowerCase().includes(params.subject!.toLowerCase())
+            )
+          )
+        : tutors
+
+      if (filteredTutors.length === 0) {
+        return []
+      }
+
+      const existingSessions = await prisma.tutoringSession.findMany({
+        where: {
+          tutorId: { in: filteredTutors.map((t) => t.id) },
+          status: 'SCHEDULED',
+          scheduledAt: { lt: endDate },
+        },
+        select: {
+          tutorId: true,
+          scheduledAt: true,
+          duration: true,
+        },
+      })
+
+      return filteredTutors.map((tutor) => {
+        const tutorSessions = existingSessions.filter((s) => s.tutorId === tutor.id)
+        const slots = this.buildTutorSlots(startDate, endDate, tutorSessions)
+
+        return {
+          tutorId: tutor.id,
+          tutorName: `${tutor.firstName} ${tutor.lastName}`.trim(),
+          subject: params.subject || tutor.subjects[0] || 'General Tutoring',
+          availableSlots: slots,
+          totalSessions: tutor.totalSessions,
+          averageRating: tutor.rating ?? undefined,
+        }
+      })
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error getting tutor availability:', error)
       throw new AppError(
         500,
@@ -130,21 +217,48 @@ export class TutoringService implements ITutoringService {
 
   async cancelSession(sessionId: string, studentId: string): Promise<TutoringSession> {
     try {
-      // Mock implementation - verify student owns the session and cancel
-      const session: TutoringSession = {
-        id: sessionId,
-        studentId: studentId,
-        tutorId: 'tutor-001',
-        subject: 'Mathematics',
-        startTime: new Date(),
-        endTime: new Date(),
-        status: 'CANCELLED',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+      const resolvedUserId = await resolveStudentUserId(studentId)
+
+      const existing = await prisma.tutoringSession.findUnique({
+        where: { id: sessionId },
+        include: {
+          tutor: { select: { firstName: true, lastName: true } },
+        },
+      })
+
+      if (!existing) {
+        throw new AppError(404, 'SESSION_NOT_FOUND', 'Tutoring session not found')
       }
 
-      return session
+      if (existing.studentId !== resolvedUserId) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'You can only cancel your own tutoring sessions'
+        )
+      }
+
+      if (existing.status === 'CANCELLED') {
+        throw new AppError(
+          409,
+          'ALREADY_CANCELLED',
+          'Tutoring session is already cancelled'
+        )
+      }
+
+      const updated = await prisma.tutoringSession.update({
+        where: { id: sessionId },
+        data: { status: 'CANCELLED' },
+        include: {
+          tutor: { select: { firstName: true, lastName: true } },
+        },
+      })
+
+      return mapTutoringSession(updated)
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error cancelling tutoring session:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to cancel tutoring session')
     }
@@ -152,49 +266,64 @@ export class TutoringService implements ITutoringService {
 
   async getStudentSessions(studentId: string): Promise<TutoringSession[]> {
     try {
-      // Mock implementation
-      const sessions: TutoringSession[] = [
-        {
-          id: crypto.randomUUID(),
-          studentId: studentId,
-          tutorId: 'tutor-001',
-          subject: 'Mathematics',
-          startTime: new Date('2025-11-10T14:00:00'),
-          endTime: new Date('2025-11-10T15:00:00'),
-          status: 'SCHEDULED',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]
+      const resolvedUserId = await resolveStudentUserId(studentId)
 
-      return sessions
+      const rows = await prisma.tutoringSession.findMany({
+        where: { studentId: resolvedUserId },
+        include: {
+          tutor: { select: { firstName: true, lastName: true } },
+        },
+        orderBy: { scheduledAt: 'asc' },
+      })
+
+      return rows.map(mapTutoringSession)
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error
+      }
       console.error('Error getting student sessions:', error)
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to retrieve student sessions')
     }
   }
 
-  private async generateAvailableSlots(startDate: Date, endDate: Date) {
-    const slots = []
+  private buildTutorSlots(
+    startDate: Date,
+    endDate: Date,
+    bookedSessions: Array<{ scheduledAt: Date; duration: number }>
+  ): TimeSlot[] {
+    const slots: TimeSlot[] = []
+    const maxEnd = new Date(
+      Math.min(endDate.getTime(), startDate.getTime() + 14 * 24 * 60 * 60_000)
+    )
     const currentDate = new Date(startDate)
 
-    while (currentDate <= endDate) {
-      // Generate slots for business hours (9 AM - 5 PM)
-      for (let hour = 9; hour < 17; hour++) {
-        const slotStart = new Date(currentDate)
-        slotStart.setHours(hour, 0, 0, 0)
+    while (currentDate <= maxEnd) {
+      const dayOfWeek = currentDate.getUTCDay()
+      if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+        for (let hour = 9; hour < 17; hour++) {
+          const slotStart = new Date(currentDate)
+          slotStart.setUTCHours(hour, 0, 0, 0)
+          const slotEnd = new Date(slotStart.getTime() + 60 * 60_000)
 
-        const slotEnd = new Date(slotStart)
-        slotEnd.setHours(hour + 1, 0, 0, 0)
+          if (slotStart < startDate || slotEnd > endDate) {
+            continue
+          }
 
-        slots.push({
-          startTime: slotStart,
-          endTime: slotEnd,
-          isAvailable: Math.random() > 0.3, // 70% availability
-        })
+          const hasOverlap = bookedSessions.some((session) => {
+            const sStart = new Date(session.scheduledAt)
+            const sEnd = new Date(sStart.getTime() + session.duration * 60_000)
+            return timesOverlap(slotStart, slotEnd, sStart, sEnd)
+          })
+
+          slots.push({
+            startTime: slotStart,
+            endTime: slotEnd,
+            isAvailable: !hasOverlap,
+          })
+        }
       }
 
-      currentDate.setDate(currentDate.getDate() + 1)
+      currentDate.setUTCDate(currentDate.getUTCDate() + 1)
     }
 
     return slots

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
+import { formatPercent, toPercent } from '@/lib/evals/format';
 import {
   LineChart,
   Line,
@@ -85,11 +86,17 @@ export default function EvalsDashboardPage() {
 
   const activeRegressions = runs.filter((run) => run.hasRegressions);
   const completedRuns = runs.filter((run) => run.status === 'completed');
+  const inProgressRuns = runs.filter(
+    (run) => run.status === 'pending' || run.status === 'running'
+  );
+  const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
   const avgAccuracy =
     completedRuns.length > 0
-      ? completedRuns.reduce((sum, run) => sum + run.accuracy, 0) / completedRuns.length
+      ? completedRuns.reduce((sum, run) => sum + toPercent(run.accuracy), 0) / completedRuns.length
       : 0;
-  const totalCost = completedRuns.reduce((sum, run) => sum + run.totalCost, 0);
+  const totalCost = completedRuns
+    .filter((run) => new Date(run.createdAt).getTime() >= thirtyDaysAgo)
+    .reduce((sum, run) => sum + run.totalCost, 0);
 
   if (loading) {
     return (
@@ -170,7 +177,7 @@ export default function EvalsDashboardPage() {
           </CardHeader>
           <CardContent>
             <p className="text-sm text-gray-600">
-              {completedRuns.length} completed, {runs.length - completedRuns.length} in progress
+              {completedRuns.length} completed, {inProgressRuns.length} in progress
             </p>
           </CardContent>
         </Card>
@@ -391,10 +398,10 @@ export default function EvalsDashboardPage() {
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    {run.status === 'completed' ? `${run.accuracy.toFixed(1)}%` : '-'}
+                    {run.status === 'completed' ? formatPercent(run.accuracy) : '-'}
                   </TableCell>
                   <TableCell className="text-right">
-                    {run.status === 'completed' ? `${run.passRate.toFixed(1)}%` : '-'}
+                    {run.status === 'completed' ? formatPercent(run.passRate) : '-'}
                   </TableCell>
                   <TableCell className="text-right">{run.totalTests}</TableCell>
                   <TableCell className="text-right">

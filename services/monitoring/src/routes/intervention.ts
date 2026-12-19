@@ -64,6 +64,7 @@ app.post('/', async (c) => {
       data: plan,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error creating intervention plan:', error)
 
     if (error.name === 'ZodError') {
@@ -112,6 +113,32 @@ app.get('/student/:studentId', async (c) => {
         error: {
           code: 'PLANS_FETCH_ERROR',
           message: error.message || 'Failed to fetch intervention plans',
+          timestamp: new Date().toISOString(),
+        },
+      },
+      500
+    )
+  }
+})
+
+// GET /api/monitoring/intervention/stats
+app.get('/stats', async (c) => {
+  try {
+    const { planType } = c.req.query()
+
+    const stats = await getInterventionStats(planType)
+
+    return c.json({
+      success: true,
+      data: stats,
+    })
+  } catch (error: any) {
+    console.error('Error fetching intervention stats:', error)
+    return c.json(
+      {
+        error: {
+          code: 'STATS_FETCH_ERROR',
+          message: error.message || 'Failed to fetch intervention stats',
           timestamp: new Date().toISOString(),
         },
       },
@@ -194,7 +221,7 @@ app.put('/:planId', async (c) => {
     const schema = z.object({
       goals: z.array(z.any()).optional(),
       strategies: z.array(z.any()).optional(),
-      timeline: z.object(z.any()).optional(),
+      timeline: z.record(z.string(), z.unknown()).optional(),
       status: z.string().optional(),
       outcomes: z.string().optional(),
       effectiveness: z.string().optional(),
@@ -209,6 +236,7 @@ app.put('/:planId', async (c) => {
       data: plan,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error updating intervention plan:', error)
 
     if (error.name === 'ZodError') {
@@ -263,6 +291,7 @@ app.put('/:planId/complete', async (c) => {
       data: plan,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error completing intervention plan:', error)
 
     if (error.name === 'ZodError') {
@@ -311,6 +340,7 @@ app.put('/:planId/cancel', async (c) => {
       data: plan,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error cancelling intervention plan:', error)
 
     if (error.name === 'ZodError') {
@@ -367,32 +397,6 @@ app.get('/assignee/:assigneeId', async (c) => {
   }
 })
 
-// GET /api/monitoring/intervention/stats
-app.get('/stats', async (c) => {
-  try {
-    const { planType } = c.req.query()
-
-    const stats = await getInterventionStats(planType)
-
-    return c.json({
-      success: true,
-      data: stats,
-    })
-  } catch (error: any) {
-    console.error('Error fetching intervention stats:', error)
-    return c.json(
-      {
-        error: {
-          code: 'STATS_FETCH_ERROR',
-          message: error.message || 'Failed to fetch intervention stats',
-          timestamp: new Date().toISOString(),
-        },
-      },
-      500
-    )
-  }
-})
-
 // PUT /api/monitoring/intervention/:planId/goal/:goalId
 app.put('/:planId/goal/:goalId', async (c) => {
   try {
@@ -412,6 +416,7 @@ app.put('/:planId/goal/:goalId', async (c) => {
       data: plan,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error updating intervention goal:', error)
 
     if (error.name === 'ZodError') {

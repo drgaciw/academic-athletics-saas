@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
 export default function AdminHome() {
-  // Redirect to dashboard
-  redirect('/admin/dashboard');
+  // basePath '/admin' is prepended automatically by Next.js
+  redirect('/dashboard');
 }

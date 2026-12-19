@@ -1,66 +1,41 @@
 /**
- * Coach Service API Gateway
- * Forwards requests to Coach Service
+ * Coach API Catch-All Handler
+ * Real coach endpoints are implemented directly under /api/coach/{dashboard,students,updates}.
+ * Unknown paths return a clean 404 rather than proxying to a nonexistent upstream port.
  */
 
-import { NextRequest } from 'next/server';
-import { createRouteHandler, extractServicePath, forwardRequest } from '@/lib/api/routeHandler';
-import { getServiceUrl } from '@/lib/services';
+import { NextRequest, NextResponse } from 'next/server';
+import { createRouteHandler, requireServiceRole } from '@/lib/api/routeHandler';
+import { handleCorsPreFlight } from '@/lib/middleware/cors';
+import { RequestContext, UserRole } from '@/lib/types/services';
 
-const serviceUrl = getServiceUrl('coach');
+const allowedRoles = [UserRole.COACH, UserRole.ADMIN, UserRole.STAFF] as const;
 
-// GET /api/coach/*
-export const GET = createRouteHandler(
-  async (request, context, params) => {
-    const path = extractServicePath('coach', params);
-    return forwardRequest(serviceUrl, path, request, context);
-  },
-  { serviceName: 'coach' }
-);
-
-// POST /api/coach/*
-export const POST = createRouteHandler(
-  async (request, context, params) => {
-    const path = extractServicePath('coach', params);
-    return forwardRequest(serviceUrl, path, request, context);
-  },
-  { serviceName: 'coach' }
-);
-
-// PUT /api/coach/*
-export const PUT = createRouteHandler(
-  async (request, context, params) => {
-    const path = extractServicePath('coach', params);
-    return forwardRequest(serviceUrl, path, request, context);
-  },
-  { serviceName: 'coach' }
-);
-
-// PATCH /api/coach/*
-export const PATCH = createRouteHandler(
-  async (request, context, params) => {
-    const path = extractServicePath('coach', params);
-    return forwardRequest(serviceUrl, path, request, context);
-  },
-  { serviceName: 'coach' }
-);
-
-// DELETE /api/coach/*
-export const DELETE = createRouteHandler(
-  async (request, context, params) => {
-    const path = extractServicePath('coach', params);
-    return forwardRequest(serviceUrl, path, request, context);
-  },
-  { serviceName: 'coach' }
-);
-
-// OPTIONS (CORS preflight)
-export async function OPTIONS(request: NextRequest) {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+async function handleUnknownCoachEndpoint(
+  _request: NextRequest,
+  context: RequestContext | null
+): Promise<NextResponse> {
+  requireServiceRole(context, allowedRoles, 'coach');
+  return NextResponse.json(
+    {
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Coach endpoint not found',
+      },
     },
-  });
+    {
+      status: 404,
+      headers: { 'Cache-Control': 'no-store' },
+    }
+  );
+}
+
+export const GET = createRouteHandler(handleUnknownCoachEndpoint, { serviceName: 'coach' });
+export const POST = createRouteHandler(handleUnknownCoachEndpoint, { serviceName: 'coach' });
+export const PUT = createRouteHandler(handleUnknownCoachEndpoint, { serviceName: 'coach' });
+export const PATCH = createRouteHandler(handleUnknownCoachEndpoint, { serviceName: 'coach' });
+export const DELETE = createRouteHandler(handleUnknownCoachEndpoint, { serviceName: 'coach' });
+
+export async function OPTIONS(request: NextRequest) {
+  return handleCorsPreFlight(request.headers.get('origin') ?? undefined);
 }

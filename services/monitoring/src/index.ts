@@ -1,7 +1,16 @@
 // Monitoring Service - Main Application
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { logger } from 'hono/logger'
+import { logger as honoLogger } from 'hono/logger'
+import { requireAuth, rateLimitMiddleware } from '@aah/auth'
+import {
+  createLogger,
+  createErrorHandler,
+  securityHeadersMiddleware,
+  parseAllowedOrigins,
+  startNodeServer,
+  shouldStartNodeServer,
+} from '@aah/api-utils'
 
 // Import routes
 import performanceRoutes from './routes/performance'
@@ -10,20 +19,32 @@ import alertsRoutes from './routes/alerts'
 import interventionRoutes from './routes/intervention'
 import analyticsRoutes from './routes/analytics'
 import riskRoutes from './routes/risk'
+import pusherRoutes from './routes/pusher'
+
+const serviceLogger = createLogger('monitoring-service', {
+  minLevel: (process.env.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error') || 'info',
+  prettyPrint: process.env.NODE_ENV === 'development',
+})
 
 const app = new Hono()
 
+// Global security headers before CORS, auth, and routes
+app.use('*', securityHeadersMiddleware())
+
 // Middleware
-app.use('*', logger())
+app.use('*', honoLogger())
 app.use(
   '*',
   cors({
-    origin: process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:3000'],
+    origin: parseAllowedOrigins(process.env.ALLOWED_ORIGINS, { credentials: true }),
     credentials: true,
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Correlation-ID', 'X-Request-ID'],
+    maxAge: 86400,
   })
 )
 
-// Health check endpoint
+// Public health check endpoint
 app.get('/health', (c) => {
   return c.json({
     status: 'healthy',
@@ -33,15 +54,7 @@ app.get('/health', (c) => {
   })
 })
 
-// Mount routes
-app.route('/api/monitoring/performance', performanceRoutes)
-app.route('/api/monitoring/progress-report', reportsRoutes)
-app.route('/api/monitoring/alerts', alertsRoutes)
-app.route('/api/monitoring/intervention', interventionRoutes)
-app.route('/api/monitoring/analytics', analyticsRoutes)
-app.route('/api/monitoring/risk-assessment', riskRoutes)
-
-// Root endpoint
+// Public root endpoint
 app.get('/', (c) => {
   return c.json({
     service: 'Monitoring Service',
@@ -68,6 +81,19 @@ app.get('/', (c) => {
   })
 })
 
+// Zero-Trust authentication and post-auth rate limiting on all /api/* routes
+app.use('/api/*', requireAuth())
+app.use('/api/*', rateLimitMiddleware())
+
+// Mount protected routes
+app.route('/api/monitoring/performance', performanceRoutes)
+app.route('/api/monitoring/progress-report', reportsRoutes)
+app.route('/api/monitoring/alerts', alertsRoutes)
+app.route('/api/monitoring/intervention', interventionRoutes)
+app.route('/api/monitoring/analytics', analyticsRoutes)
+app.route('/api/monitoring/risk-assessment', riskRoutes)
+app.route('/api/monitoring/pusher', pusherRoutes)
+
 // 404 handler
 app.notFound((c) => {
   return c.json(
@@ -82,28 +108,16 @@ app.notFound((c) => {
   )
 })
 
-// Error handler
-app.onError((err, c) => {
-  console.error('Unhandled error:', err)
-
-  return c.json(
-    {
-      error: {
-        code: 'INTERNAL_SERVER_ERROR',
-        message: err.message || 'An unexpected error occurred',
-        timestamp: new Date().toISOString(),
-      },
-    },
-    500
-  )
-})
+// Unified error handler
+app.onError(createErrorHandler(serviceLogger))
 
 // Export for Vercel serverless
 export default app
 
 // For local development
-if (process.env.NODE_ENV !== 'production') {
-  const port = process.env.PORT || 3004
+if (process.env.NODE_ENV !== 'production' && shouldStartNodeServer()) {
+  const port = Number(process.env.PORT || 3004)
+  startNodeServer(app.fetch, port)
   console.log(`🚀 Monitoring Service running on http://localhost:${port}`)
   console.log(`📊 Health check: http://localhost:${port}/health`)
   console.log(`📈 Performance API: http://localhost:${port}/api/monitoring/performance`)

@@ -73,14 +73,32 @@ function resolveState(
 }
 
 /**
- * Build a wire-format Jev payload by serializing state and stripping local
- * threshold/gate metadata from every question.
+ * Resolve the JSON wire-body `model` value required by Cloudflare Workers AI
+ * Clef models (`clef-omni`, `clef-2`). Returns `undefined` for legacy
+ * `typesafe/jev` / `jev-1.14.0` identifiers so their wire payload stays unchanged.
+ */
+export function resolveWireModel(model: string): string | undefined {
+  const normalized = model.trim().toLowerCase();
+  if (normalized.includes('clef-omni')) {
+    return 'clef-omni';
+  }
+  if (normalized.includes('clef-2') || normalized.includes('clef2')) {
+    return 'clef-2';
+  }
+  return undefined;
+}
+
+/**
+ * Build a wire-format Jev/Clef payload by serializing state, attaching the wire
+ * `model` field when required (e.g., `clef-omni`, `clef-2`), and stripping
+ * local threshold/gate metadata from every question.
  */
 export function buildJevPayload(
   rubric: JevRubric,
   output: unknown,
   expected?: unknown,
-  context?: ScoringContext
+  context?: ScoringContext,
+  model?: string
 ): JevPayload {
   const questions: Record<string, JevWireQuestion> = {};
 
@@ -95,7 +113,10 @@ export function buildJevPayload(
     questions[key] = wireQuestion;
   }
 
+  const wireModel = model ? resolveWireModel(model) : undefined;
+
   return {
+    ...(wireModel ? { model: wireModel } : {}),
     state: resolveState(output, expected, context),
     questions,
   };
@@ -163,7 +184,7 @@ function evaluateNoulQuestion(
     typeof rawValue === 'number' && Number.isFinite(rawValue)
       ? rawValue
       : isPlainObject(rawValue)
-        ? extractFiniteNumber(rawValue, ['probability', 'yes', 'value', 'score'])
+        ? extractFiniteNumber(rawValue, ['probability', 'noul', 'yes', 'value', 'score'])
         : undefined;
 
   if (rawProbability === undefined) {
@@ -336,10 +357,17 @@ function evaluateScoreQuestion(
     };
   }
 
+  const isZeroBasedLegend =
+    isPlainObject(rawValue) &&
+    isPlainObject(rawValue.legend) &&
+    '0' in rawValue.legend;
+
   const normalized =
-    numeric > 1 && question.criteria.length > 1
-      ? clamp01((numeric - 1) / (question.criteria.length - 1))
-      : clamp01(numeric);
+    isZeroBasedLegend && question.criteria.length > 1
+      ? clamp01(numeric / (question.criteria.length - 1))
+      : numeric > 1 && question.criteria.length > 1
+        ? clamp01((numeric - 1) / (question.criteria.length - 1))
+        : clamp01(numeric);
 
   const passed = normalized >= minScore;
   const hardBlock = hardGate && !passed && normalized < 0.5;
@@ -425,7 +453,13 @@ export class JevScorer implements Scorer {
     context?: ScoringContext
   ): Promise<ScorerResult> {
     try {
-      const payload = buildJevPayload(this.rubric, output, expected, context);
+      const payload = buildJevPayload(
+        this.rubric,
+        output,
+        expected,
+        context,
+        this.model
+      );
       const { endpoint, headers } = this.resolveEndpoint();
 
       const response = await this.fetchImpl(endpoint, {
@@ -594,7 +628,7 @@ export async function jevScore(
 }
 
 // ---------------------------------------------------------------------------
-// 6 Project-Wide Definition of Done (DoD) Rubrics
+// 8 Project-Wide Definition of Done (DoD) Rubrics
 // ---------------------------------------------------------------------------
 
 const envConfigDoD: JevRubric = {
@@ -1021,8 +1055,340 @@ const dependencyRenovateDoD: JevRubric = {
   },
 };
 
+const uatCompletenessDoD: JevRubric = {
+  id: 'uat-completeness-dod',
+  name: 'UAT Testing Completeness DoD (All 4 Roles)',
+  description:
+    'Scores Playwright UAT, RBAC/security guard verification, and TDD-verified bug remediation across student, coach, admin, and compliance workflows plus all 7 microservices.',
+  passingScore: 0.85,
+  questions: {
+    student_workflows_verified: {
+      type: 'noul',
+      instructions:
+        'Were student workflows (dashboard, chat, schedule, resources, sign-in, forbidden, AI eligibility disclaimer/guardrails, support service) audited and verified?',
+      criteria: {
+        true: 'All student routes, widgets, APIs, eligibility AI guards, decryption, and styling tokens were audited and verified (with authenticated browser gaps explicitly noted only if external creds missing).',
+        false: 'Major student workflows, guards, or UI bugs remain unverified or broken.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    coach_workflows_verified: {
+      type: 'noul',
+      instructions:
+        'Were coach workflows (/coach, /coach/dashboard, /coach/updates, roster table, regulation digest, coach BFF RBAC) audited and verified?',
+      criteria: {
+        true: 'All coach routes, layout/page role checks, BFF RBAC, status badges, and regulation digest links were audited and verified.',
+        false: 'Major coach routes, RBAC checks, or UI bugs remain unverified or broken.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    admin_workflows_verified: {
+      type: 'noul',
+      instructions:
+        'Were admin workflows across both apps/admin and apps/main/app/admin (dashboard, students CRUD, programs, coaches, transfer-workflow, AI evals, eval APIs) audited and verified?',
+      criteria: {
+        true: 'All admin routes, server-side role gates, eval API auth, student actions, program queries, and sidebar navigation links were audited and verified.',
+        false: 'Major admin routes, auth gates, or CRUD bugs remain unverified or broken.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    compliance_workflows_verified: {
+      type: 'noul',
+      instructions:
+        'Were compliance workflows (/compliance, /compliance/changes/[id], acknowledge action, cron regulation-check, services/compliance IDOR & error handling) audited and verified?',
+      criteria: {
+        true: 'All compliance routes, cron fail-closed secret handling, AppError status codes, and student-record IDOR protections were audited and verified.',
+        false: 'Major compliance routes, cron guards, or IDOR vulnerabilities remain unverified or broken.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    live_services_db_and_css_verified: {
+      type: 'noul',
+      instructions:
+        'Are all 10 dev servers returning 200 healthy over TCP, the Prisma Postgres DB synced, public routes free of console errors, and Tailwind v4 @aah/ui brand/status tokens verified live in Chromium?',
+      criteria: {
+        true: 'All 3 Next.js apps and 7 Hono microservices respond 200 over TCP, Prisma DB is synced, public routes have 0 console errors, and computed brand/status CSS renders accurately in Chromium.',
+        false: 'One or more dev servers, DB connectivity, console health, or Tailwind CSS tokens are broken or unverified.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    authenticated_browser_uat_complete: {
+      type: 'noul',
+      instructions:
+        'Were all protected role dashboards, forms, and detail routes traversed live in a real authenticated browser session for STUDENT, COACH, ADMIN, and COMPLIANCE accounts?',
+      criteria: {
+        true: 'Disposable signed-in Clerk sessions for all 4 roles were used to render and exercise every protected page live in Playwright.',
+        false: 'Protected routes could only be verified via unauthenticated redirects, behavioral unit/integration tests, and code audits due to missing Clerk test credentials.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 1.5,
+    },
+    all_cards_widgets_blocks_inspected: {
+      type: 'noul',
+      instructions:
+        'Were all visible cards, widgets, navigation blocks, interactive controls, and forms across all 4 roles inspected?',
+      criteria: {
+        true: 'All accessible and authenticated pages had their cards, widgets, forms, buttons, links, and empty/error blocks inspected.',
+        false: 'Protected dashboard cards/widgets could not be rendered live in the browser due to missing test session credentials.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    zero_unhandled_runtime_errors: {
+      type: 'noul',
+      instructions:
+        'Are tested routes and API endpoints free of unhandled React/Next.js runtime errors, 500 crashes, console errors, and broken links?',
+      criteria: {
+        true: 'Zero unhandled runtime exceptions, 500 errors, or console errors occur on tested routes/endpoints, and missing-user/cron/BFF failures return clean 4xx/5xx JSON.',
+        false: 'One or more tested routes or APIs threw unhandled runtime errors, console errors, or unexpected HTTP 500s.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 2.0,
+    },
+    rbac_and_security_guards_verified: {
+      type: 'noul',
+      instructions:
+        'Were RBAC role gates, IDOR protections, fail-closed cron secrets, sensitive header log redaction, safe external URL checks, and student-role delete guards verified?',
+      criteria: {
+        true: 'Admin layout, coach dashboard/student detail, eval APIs, compliance/coach BFFs, compliance/support IDOR guards, cron secret checks, header redaction, safe URLs, and student delete guards are all enforced and tested.',
+        false: 'One or more critical auth, RBAC, IDOR, XSS, or secret-leak vulnerabilities remain unfixed.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 2.0,
+    },
+    typecheck_and_behavioral_tdd_green: {
+      type: 'noul',
+      instructions:
+        'Did all UAT fixes follow RED -> GREEN behavioral TDD with full workspace Jest suites and TypeScript type-checks passing with 0 errors?',
+      criteria: {
+        true: 'Every fix was preceded by failing tests, behavioral runtime tests cover the modified modules, all full package Jest suites pass with 0 failures, and type-check exits 0 across all modified packages.',
+        false: 'Tests are failing, type-check errors remain, or fixes were not TDD-verified.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    multi_zone_and_route_boundaries_verified: {
+      type: 'noul',
+      instructions:
+        'Were multi-zone routing (/student/* and /admin/* passthrough with zero mock shadowing, no /forbidden redirect loops, local /sign-in redirects) and Next.js loading.tsx/error.tsx/not-found.tsx resilience boundaries verified across all 4 roles?',
+      criteria: {
+        true: 'Multi-zone /student/* and /admin/* passthrough works with zero mock shadowing, no /forbidden redirect loops, local /sign-in redirects, and verified Next.js loading.tsx/error.tsx/not-found.tsx resilience boundaries across all 4 roles.',
+        false: 'Multi-zone routes are shadowed by mocks, exhibit /forbidden or external sign-in redirect loops, or lack verified loading/error/not-found resilience boundaries.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    prisma_persistence_and_real_apis_verified: {
+      type: 'noul',
+      instructions:
+        'Were real Prisma persistence and cross-service API wiring (support service Prisma migration, Prisma-backed coach API, Prisma-backed admin evals/coaches/students, compliance eligibility persistence, monitoring private Pusher + risk-to-AI auth forwarding) verified with zero mock fallbacks in tested production flows?',
+      criteria: {
+        true: 'Support service Prisma migration, Prisma-backed coach API, Prisma-backed admin evals/coaches/students, compliance eligibility persistence, and monitoring private Pusher + risk-to-AI auth forwarding are all wired and verified with zero mock fallbacks in tested production flows.',
+        false: 'One or more tested production flows still rely on mock fallbacks, lack Prisma persistence, or have broken cross-service API/auth wiring.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    uat_readiness_tier: {
+      type: 'choice',
+      instructions:
+        'Classify overall UAT readiness across student, coach, admin, and compliance workflows.',
+      criteria: {
+        uat_complete:
+          'All 4 role workflows (authenticated + unauthenticated), widgets, blocks, RBAC guards, and microservices pass live Playwright UAT with zero blockers.',
+        conditional_pass:
+          'Public flows, RBAC/security guards, DB sync, all 10 servers, and TDD fixes pass, but live authenticated browser traversal of protected dashboards awaits disposable Clerk test user credentials (and noted mock/stub backlog).',
+        blocked:
+          'Critical runtime crashes, unauthenticated data exposure, or broken core navigation prevent release.',
+      },
+      passingChoices: ['uat_complete'],
+      minConfidence: 0.8,
+      hardGate: true,
+      weight: 1.5,
+    },
+    uat_completeness_level: {
+      type: 'score',
+      instructions:
+        'Rate overall UAT testing completeness across all 4 role workflows on a 4-level scale.',
+      criteria: [
+        'Minimal or failed smoke check with unresolved critical security/runtime errors',
+        'Partial role coverage; major pages, RBAC gates, or services unverified or broken',
+        'All 4 roles deeply audited, P0/P1 bugs fixed via TDD, 10/10 servers + DB live, 0 console errors on public routes; only live authenticated Clerk session & mock-to-DB migrations remain',
+        'Exhaustive live authenticated + unauthenticated Playwright UAT across all 4 roles, widgets, blocks, and production-backed microservices',
+      ],
+      minScore: 0.75,
+      weight: 1.0,
+    },
+  },
+};
+
+const splunkSyntheticPerfSecurityDoD: JevRubric = {
+  id: 'splunk-synthetic-perf-security-dod',
+  name: 'Splunk-Style Synthetic, Performance & Security UAT DoD',
+  description:
+    'Scores Playwright synthetic journeys & RUM Web Vitals, concurrent load latency/stability, HTTP security headers & CORS, OWASP injection/traversal/XSS defense, microservice zero-trust auth/RBAC, malformed-input error sanitization, DoS/rate-limit resilience, FERPA cache/log hygiene, and TDD/type-check verification.',
+  passingScore: 0.85,
+  questions: {
+    synthetic_journeys_and_browser_rum_verified: {
+      type: 'noul',
+      instructions:
+        'Were Playwright synthetic user journeys and browser RUM Web Vitals (TTFB, FCP, LCP, CLS, TBT/INP, resource errors, console errors) executed and verified within SLO budgets across apps?',
+      criteria: {
+        true: 'Multi-step Playwright synthetic checks and browser RUM Web Vitals passed within SLO thresholds with zero console/page errors and zero broken assets.',
+        false: 'Synthetic browser journeys failed, RUM Web Vitals exceeded budgets, or critical user paths were not measured.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    concurrent_load_latency_and_stability_verified: {
+      type: 'noul',
+      instructions:
+        'Were concurrent load, burst traffic, tail-latency percentiles (p50/p95/p99), error rates, and event-loop/memory stability verified across Next.js apps and Hono microservices?',
+      criteria: {
+        true: 'Concurrent load tests met p95/p99 latency SLOs with zero 5xx instability, connection leaks, or memory exhaustion.',
+        false: 'Concurrent load caused elevated 5xx rates, latency spikes beyond SLOs, timeouts, or load testing was omitted.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    http_security_headers_and_cors_hardened: {
+      type: 'noul',
+      instructions:
+        'Are strict HTTP security headers (CSP, HSTS, X-Content-Type-Options, X-Frame-Options/frame-ancestors, Referrer-Policy, Permissions-Policy) and allowlisted CORS policies enforced without wildcard credential exposure?',
+      criteria: {
+        true: 'All apps and microservices emit hardened security headers and restrict CORS origins/methods/credentials to explicit trusted allowlists.',
+        false: 'Security headers are missing/permissive, CORS allows untrusted origin reflection with credentials, or preflight enforcement is misconfigured.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 2.0,
+    },
+    owasp_injection_traversal_and_xss_defended: {
+      type: 'noul',
+      instructions:
+        'Were OWASP injection (SQL/Prisma, command, prompt/header CRLF), path traversal, SSRF, and reflected/stored XSS vectors tested and defended across routes and microservices?',
+      criteria: {
+        true: 'Parameterized queries, strict input validation, output encoding, safe URL validation, and path sanitization block all tested injection, traversal, and XSS payloads.',
+        false: 'One or more injection, path traversal, SSRF, or XSS payloads succeeded or lacked defense-in-depth validation.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 2.0,
+    },
+    microservice_authn_rbac_and_zero_trust_enforced: {
+      type: 'noul',
+      instructions:
+        'Are zero-trust authentication, service-to-service trust verification, RBAC role gates, and cross-tenant/IDOR protections enforced on every Next.js BFF route and Hono microservice endpoint?',
+      criteria: {
+        true: 'Unauthenticated requests, spoofed X-User-Id/X-User-Role headers, privilege escalations, and cross-student IDOR probes are consistently rejected with 401/403.',
+        false: 'Any microservice or BFF endpoint trusts unverified caller headers, allows role bypasses, or exposes cross-tenant records.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 2.0,
+    },
+    error_sanitization_and_malformed_input_safe: {
+      type: 'noul',
+      instructions:
+        'Do malformed JSON, invalid types, boundary inputs, and unexpected backend faults return clean 4xx/5xx structured responses without leaking stack traces, SQL/Prisma internals, or secrets?',
+      criteria: {
+        true: 'Malformed payloads yield clean 400/422 validation errors and server faults return sanitized error bodies with zero stack trace or schema leakage.',
+        false: 'Malformed inputs trigger unhandled crashes or responses expose stack traces, database errors, internal paths, or secrets.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 1.5,
+    },
+    dos_payload_timeout_and_rate_limit_resilient: {
+      type: 'noul',
+      instructions:
+        'Are oversized request payloads, deep/abusive inputs, slowloris/upstream timeouts, and high-frequency request bursts bounded by payload limits, timeouts, and rate limiting?',
+      criteria: {
+        true: 'Oversized bodies are rejected (413/400), rate limiters throttle bursts (429) with proper headers, and bounded timeouts prevent resource starvation.',
+        false: 'Endpoints accept unbounded payloads, lack rate limiting on abusive bursts, or hang indefinitely without timeout protection.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    ferpa_cache_and_log_privacy_enforced: {
+      type: 'noul',
+      instructions:
+        'Do authenticated/student-record responses enforce private no-store cache headers and keep application/access logs free of FERPA PII, tokens, and authorization secrets?',
+      criteria: {
+        true: 'Sensitive responses set Cache-Control: no-store/private as appropriate and logs redact Authorization/Cookie headers, tokens, and student PII.',
+        false: 'Protected student data is cacheable by shared proxies or sensitive tokens/PII appear in logs or telemetry.',
+      },
+      minProbability: 0.95,
+      hardGate: true,
+      weight: 1.5,
+    },
+    tdd_and_typecheck_verification_green: {
+      type: 'noul',
+      instructions:
+        'Did all performance, synthetic, and security hardening fixes follow RED -> GREEN TDD with automated test suites and TypeScript type-checks exiting 0?',
+      criteria: {
+        true: 'Regression tests cover every security and performance fix, Jest/Playwright test suites pass cleanly, and type-check exits 0 with zero errors.',
+        false: 'Tests fail, type-check errors remain, or security/performance remediations lack automated TDD verification.',
+      },
+      minProbability: 0.9,
+      hardGate: true,
+      weight: 1.5,
+    },
+    security_perf_readiness_tier: {
+      type: 'choice',
+      instructions:
+        'Classify overall production readiness across Splunk-style synthetic monitoring, RUM/load performance, and OWASP security hardening.',
+      criteria: {
+        production_hardened:
+          'Synthetic journeys, RUM Web Vitals, concurrent load SLOs, HTTP security headers/CORS, OWASP defenses, zero-trust RBAC, rate limits, FERPA privacy, and TDD/type-checks all pass.',
+        conditional_hardened:
+          'Core security defenses and TDD suites pass, but remaining performance/synthetic coverage, non-critical hardening, or staging load verification still needs follow-up.',
+        vulnerable_blocked:
+          'Unresolved OWASP vulnerabilities, broken auth/RBAC/IDOR guards, PII/cache leaks, or failing load/runtime stability block production release.',
+      },
+      passingChoices: ['production_hardened'],
+      minConfidence: 0.8,
+      hardGate: true,
+      weight: 1.5,
+    },
+    testing_completeness_level: {
+      type: 'score',
+      instructions:
+        'Rate overall synthetic, performance/RUM, and OWASP security UAT completeness on a 4-level scale.',
+      criteria: [
+        'Minimal or failed verification with unresolved critical OWASP, auth, or stability defects',
+        'Partial security or performance checks; major headers, OWASP vectors, load SLOs, or synthetic journeys unverified',
+        'Strong coverage across synthetic journeys, load testing, and OWASP hardening with minor non-blocking gaps',
+        'Exhaustive Splunk-style synthetic, RUM/load performance, OWASP security, FERPA privacy, and TDD/type-check verification passing cleanly',
+      ],
+      minScore: 0.75,
+      weight: 1.0,
+    },
+  },
+};
+
 /**
- * Named collection of all 6 project Definition of Done Jev rubrics.
+ * Named collection of all 8 project Definition of Done Jev rubrics.
  */
 export const JevDoDRubrics: {
   envConfigDoD: JevRubric;
@@ -1031,6 +1397,8 @@ export const JevDoDRubrics: {
   ferpaSecurityDoD: JevRubric;
   productVerticalDoD: JevRubric;
   dependencyRenovateDoD: JevRubric;
+  uatCompletenessDoD: JevRubric;
+  splunkSyntheticPerfSecurityDoD: JevRubric;
 } = {
   envConfigDoD,
   engineeringPrDoD,
@@ -1038,10 +1406,12 @@ export const JevDoDRubrics: {
   ferpaSecurityDoD,
   productVerticalDoD,
   dependencyRenovateDoD,
+  uatCompletenessDoD,
+  splunkSyntheticPerfSecurityDoD,
 };
 
 /**
- * Ordered list of all 6 project Definition of Done Jev rubrics.
+ * Ordered list of all 8 project Definition of Done Jev rubrics.
  */
 export const ALL_JEV_DOD_RUBRICS: JevRubric[] = [
   envConfigDoD,
@@ -1050,6 +1420,8 @@ export const ALL_JEV_DOD_RUBRICS: JevRubric[] = [
   ferpaSecurityDoD,
   productVerticalDoD,
   dependencyRenovateDoD,
+  uatCompletenessDoD,
+  splunkSyntheticPerfSecurityDoD,
 ];
 
 /**

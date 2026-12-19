@@ -35,6 +35,7 @@ export interface DataTableProps<TData, TValue> {
   filterable?: boolean;
   paginated?: boolean;
   pageSize?: number;
+  selectable?: boolean;
   onRowClick?: (row: TData) => void;
   className?: string;
 }
@@ -47,6 +48,7 @@ export function DataTable<TData, TValue>({
   searchColumn,
   paginated = true,
   pageSize = 10,
+  selectable = false,
   onRowClick,
   className,
 }: DataTableProps<TData, TValue>) {
@@ -79,12 +81,24 @@ export function DataTable<TData, TValue>({
     },
   });
 
+  const totalFilteredRows = table.getFilteredRowModel().rows.length;
+  const visibleRowsCount = table.getRowModel().rows.length;
+  const pageCount = table.getPageCount();
+  const { pageIndex, pageSize: currentPageSize } = table.getState().pagination;
+  const currentPage = pageCount === 0 ? 0 : pageIndex + 1;
+  const rangeStart = totalFilteredRows === 0 ? 0 : pageIndex * currentPageSize + 1;
+  const rangeEnd =
+    totalFilteredRows === 0
+      ? 0
+      : Math.min(rangeStart + visibleRowsCount - 1, totalFilteredRows);
+
   return (
     <div className={cn('space-y-4', className)}>
       {/* Search */}
       {searchable && searchColumn && (
         <div className="flex items-center">
           <Input
+            aria-label={searchPlaceholder}
             placeholder={searchPlaceholder}
             value={(table.getColumn(searchColumn)?.getFilterValue() as string) ?? ''}
             onChange={(event) =>
@@ -102,29 +116,43 @@ export function DataTable<TData, TValue>({
             {table.getHeaderGroups().map((headerGroup: any) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header: any) => {
+                  const canSort = !header.isPlaceholder && header.column.getCanSort();
+                  const sortDir = header.column.getIsSorted();
+                  const ariaSort = canSort
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : sortDir === 'desc'
+                        ? 'descending'
+                        : 'none'
+                    : undefined;
+
                   return (
-                    <TableHead key={header.id}>
-                      {header.isPlaceholder ? null : (
-                        <div
-                          className={cn(
-                            header.column.getCanSort() && 'cursor-pointer select-none flex items-center gap-2',
-                          )}
+                    <TableHead key={header.id} aria-sort={ariaSort}>
+                      {header.isPlaceholder ? null : canSort ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer select-none flex w-full items-center gap-2 text-left font-medium"
                           onClick={header.column.getToggleSortingHandler()}
                         >
                           {flexRender(
                             header.column.columnDef.header,
                             header.getContext()
                           )}
-                          {header.column.getCanSort() && (
-                            <span className="ml-auto">
-                              {header.column.getIsSorted() === 'asc' ? (
-                                <ChevronUp className="h-4 w-4" />
-                              ) : header.column.getIsSorted() === 'desc' ? (
-                                <ChevronDown className="h-4 w-4" />
-                              ) : (
-                                <ChevronsUpDown className="h-4 w-4 opacity-50" />
-                              )}
-                            </span>
+                          <span className="ml-auto" aria-hidden="true">
+                            {sortDir === 'asc' ? (
+                              <ChevronUp className="h-4 w-4" />
+                            ) : sortDir === 'desc' ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronsUpDown className="h-4 w-4 opacity-50" />
+                            )}
+                          </span>
+                        </button>
+                      ) : (
+                        <div>
+                          {flexRender(
+                            header.column.columnDef.header,
+                            header.getContext()
                           )}
                         </div>
                       )}
@@ -165,8 +193,16 @@ export function DataTable<TData, TValue>({
       {paginated && (
         <div className="flex items-center justify-between">
           <div className="text-sm text-muted-foreground">
-            {table.getFilteredSelectedRowModel().rows.length} of{' '}
-            {table.getFilteredRowModel().rows.length} row(s) selected.
+            {selectable ? (
+              <>
+                {table.getFilteredSelectedRowModel().rows.length} of{' '}
+                {totalFilteredRows} row(s) selected.
+              </>
+            ) : totalFilteredRows === 0 ? (
+              '0 results'
+            ) : (
+              `Showing ${rangeStart}–${rangeEnd} of ${totalFilteredRows}`
+            )}
           </div>
           <div className="flex items-center space-x-2">
             <Button
@@ -178,8 +214,7 @@ export function DataTable<TData, TValue>({
               Previous
             </Button>
             <div className="text-sm">
-              Page {table.getState().pagination.pageIndex + 1} of{' '}
-              {table.getPageCount()}
+              Page {currentPage} of {pageCount}
             </div>
             <Button
               variant="outline"

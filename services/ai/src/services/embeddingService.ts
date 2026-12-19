@@ -5,10 +5,17 @@ import { EmbeddingRequest, EmbeddingResponse } from '../types'
 import { estimateEmbeddingTokens, calculateEmbeddingCost } from '../utils/tokens'
 import { hashContent } from '../utils/security'
 
-const openai = new OpenAI({
-  apiKey: AI_CONFIG.openai.apiKey,
-  organization: AI_CONFIG.openai.organization,
-})
+let openaiClient: OpenAI | null = null
+
+function getOpenAIClient(): OpenAI {
+  if (!openaiClient) {
+    openaiClient = new OpenAI({
+      apiKey: AI_CONFIG.openai.apiKey,
+      organization: AI_CONFIG.openai.organization,
+    })
+  }
+  return openaiClient
+}
 
 export class EmbeddingService {
   private async insertEmbeddingRecord(input: {
@@ -69,7 +76,7 @@ export class EmbeddingService {
 
     try {
       // Generate embeddings via OpenAI API
-      const response = await openai.embeddings.create({
+      const response = await getOpenAIClient().embeddings.create({
         model,
         input: texts,
         dimensions: model === 'text-embedding-3-large' ? dimensions : undefined,

@@ -1,70 +1,88 @@
-import { requireAdminPageAccess } from '../../lib/admin-auth';
-import { auth } from "@clerk/nextjs/server";
-import { prisma } from '@aah/database';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button } from '@aah/ui';
-import { redirect } from 'next/navigation';
+import { requireAdminPageAccess } from '../../lib/admin-auth'
+import { auth } from '@clerk/nextjs/server'
+import { prisma } from '@aah/database'
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@aah/ui'
+import { redirect } from 'next/navigation'
+import {
+  CancelSessionButton,
+  StudyHallSessionForm,
+  TutoringSessionForm,
+} from '../../components/programs/ProgramsClient'
+
+function formatPersonName(person: { firstName: string | null; lastName: string | null }): string {
+  return [person.firstName, person.lastName].filter(Boolean).join(' ') || 'Unnamed'
+}
 
 async function getProgramData() {
-  // Get upcoming sessions
-  const upcomingSessions = await prisma.tutoringSession.findMany({
-    where: {
-      status: 'scheduled',
-      scheduledAt: {
-        gte: new Date(),
-      },
-    },
-    include: {
-      student: {
-        select: {
-          firstName: true,
-          lastName: true,
+  const [upcomingSessions, totalSessions, completedSessions, scheduledSessions, students, tutors] =
+    await Promise.all([
+      prisma.tutoringSession.findMany({
+        where: {
+          status: 'SCHEDULED',
+          scheduledAt: {
+            gte: new Date(),
+          },
         },
-      },
-      tutor: {
-        select: {
-          firstName: true,
-          lastName: true,
+        include: {
+          student: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
+          },
+          tutor: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
+          },
         },
-      },
-    },
-    orderBy: { scheduledAt: 'asc' },
-    take: 10,
-  });
-
-  // Get session statistics
-  const totalSessions = await prisma.tutoringSession.count();
-  const completedSessions = await prisma.tutoringSession.count({
-    where: { status: 'completed' },
-  });
-  const scheduledSessions = await prisma.tutoringSession.count({
-    where: { status: 'scheduled' },
-  });
+        orderBy: { scheduledAt: 'asc' },
+        take: 10,
+      }),
+      prisma.tutoringSession.count(),
+      prisma.tutoringSession.count({ where: { status: 'COMPLETED' } }),
+      prisma.tutoringSession.count({ where: { status: 'SCHEDULED' } }),
+      prisma.user.findMany({
+        where: { role: 'STUDENT' },
+        select: { id: true, firstName: true, lastName: true },
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+        take: 100,
+      }),
+      prisma.tutor.findMany({
+        where: { isActive: true },
+        select: { id: true, firstName: true, lastName: true },
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+        take: 100,
+      }),
+    ])
 
   return {
     upcomingSessions,
     totalSessions,
     completedSessions,
     scheduledSessions,
-  };
+    studentOptions: students.map((s) => ({ id: s.id, label: formatPersonName(s) })),
+    tutorOptions: tutors.map((t) => ({ id: t.id, label: formatPersonName(t) })),
+  }
 }
 
 export default async function ProgramsPage() {
-  await requireAdminPageAccess();
+  await requireAdminPageAccess()
 
-  const { userId } = await auth();
+  const { userId } = await auth()
 
   if (!userId) {
-    redirect('/sign-in');
+    redirect('/sign-in')
   }
 
-  const programData = await getProgramData();
+  const programData = await getProgramData()
 
   return (
     <div className="container mx-auto p-6">
       <h1 className="text-3xl font-bold mb-6">Program Management</h1>
 
       <div className="grid gap-6 md:grid-cols-3 mb-6">
-        {/* Total Sessions Card */}
         <Card>
           <CardHeader>
             <CardTitle>Total Sessions</CardTitle>
@@ -75,34 +93,27 @@ export default async function ProgramsPage() {
           </CardContent>
         </Card>
 
-        {/* Completed Sessions Card */}
         <Card>
           <CardHeader>
             <CardTitle>Completed</CardTitle>
             <CardDescription>Finished sessions</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-3xl font-bold text-green-600">
-              {programData.completedSessions}
-            </p>
+            <p className="text-3xl font-bold text-green-600">{programData.completedSessions}</p>
           </CardContent>
         </Card>
 
-        {/* Scheduled Sessions Card */}
         <Card>
           <CardHeader>
             <CardTitle>Scheduled</CardTitle>
             <CardDescription>Upcoming sessions</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-3xl font-bold text-blue-600">
-              {programData.scheduledSessions}
-            </p>
+            <p className="text-3xl font-bold text-blue-600">{programData.scheduledSessions}</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Upcoming Sessions */}
       <Card>
         <CardHeader>
           <CardTitle>Upcoming Sessions</CardTitle>
@@ -119,19 +130,17 @@ export default async function ProgramsPage() {
                   <div>
                     <p className="font-semibold">{session.subject}</p>
                     <p className="text-sm text-gray-600">
-                      {session.student.firstName} {session.student.lastName}
+                      Student: {formatPersonName(session.student)}
+                    </p>
+                    <p className="text-sm text-gray-600">
+                      Tutor: {formatPersonName(session.tutor)}
                     </p>
                     <p className="text-sm text-gray-500">
-                      {new Date(session.scheduledAt).toLocaleString()}
+                      {new Date(session.scheduledAt).toISOString().replace('T', ' ').slice(0, 16)} UTC
                     </p>
                   </div>
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline">
-                      Edit
-                    </Button>
-                    <Button size="sm" variant="outline">
-                      Cancel
-                    </Button>
+                    <CancelSessionButton sessionId={session.id} />
                   </div>
                 </div>
               ))}
@@ -142,7 +151,6 @@ export default async function ProgramsPage() {
         </CardContent>
       </Card>
 
-      {/* Program Actions */}
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
@@ -150,7 +158,10 @@ export default async function ProgramsPage() {
             <CardDescription>Manage tutoring sessions and tutors</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button>Schedule Tutoring Session</Button>
+            <TutoringSessionForm
+              students={programData.studentOptions}
+              tutors={programData.tutorOptions}
+            />
           </CardContent>
         </Card>
 
@@ -160,10 +171,10 @@ export default async function ProgramsPage() {
             <CardDescription>Manage study hall schedules and attendance</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button>Create Study Hall Session</Button>
+            <StudyHallSessionForm students={programData.studentOptions} />
           </CardContent>
         </Card>
       </div>
     </div>
-  );
+  )
 }

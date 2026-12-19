@@ -1,21 +1,32 @@
-// Pusher real-time WebSocket integration
+// Pusher real-time WebSocket integration (FERPA private channels)
 import Pusher from 'pusher'
-
-const pusherConfig = {
-  appId: process.env.PUSHER_APP_ID || '',
-  key: process.env.PUSHER_KEY || '',
-  secret: process.env.PUSHER_SECRET || '',
-  cluster: process.env.PUSHER_CLUSTER || 'us2',
-  useTLS: true,
-}
 
 let pusherInstance: Pusher | null = null
 
-export function getPusherInstance(): Pusher {
+export function isPusherConfigured(): boolean {
+  return Boolean(
+    process.env.PUSHER_APP_ID?.trim() &&
+      process.env.PUSHER_KEY?.trim() &&
+      process.env.PUSHER_SECRET?.trim()
+  )
+}
+
+export function getPusherInstance(): Pusher | null {
+  if (!isPusherConfigured()) return null
   if (!pusherInstance) {
-    pusherInstance = new Pusher(pusherConfig)
+    pusherInstance = new Pusher({
+      appId: process.env.PUSHER_APP_ID!.trim(),
+      key: process.env.PUSHER_KEY!.trim(),
+      secret: process.env.PUSHER_SECRET!.trim(),
+      cluster: process.env.PUSHER_CLUSTER?.trim() || 'us2',
+      useTLS: true,
+    })
   }
   return pusherInstance
+}
+
+export function resetPusherInstance(): void {
+  pusherInstance = null
 }
 
 export async function sendAlertNotification(
@@ -26,14 +37,16 @@ export async function sendAlertNotification(
     severity: string
     title: string
     message: string
-    metadata?: any
+    metadata?: unknown
   }
 ) {
-  try {
-    const pusher = getPusherInstance()
+  const pusher = getPusherInstance()
+  if (!pusher) {
+    return { success: false, skipped: true }
+  }
 
-    // Send to student-specific channel
-    await pusher.trigger(`student-${studentId}`, 'alert', {
+  try {
+    await pusher.trigger(`private-student-${studentId}`, 'alert', {
       alertId: alert.id,
       type: alert.type,
       severity: alert.severity,
@@ -43,9 +56,8 @@ export async function sendAlertNotification(
       timestamp: new Date().toISOString(),
     })
 
-    // Send to admin/staff monitoring channel based on severity
     if (alert.severity === 'CRITICAL' || alert.severity === 'HIGH') {
-      await pusher.trigger('alerts-priority', 'new-alert', {
+      await pusher.trigger('private-alerts-priority', 'new-alert', {
         studentId,
         alertId: alert.id,
         severity: alert.severity,
@@ -70,10 +82,13 @@ export async function sendInterventionUpdate(
     title: string
   }
 ) {
-  try {
-    const pusher = getPusherInstance()
+  const pusher = getPusherInstance()
+  if (!pusher) {
+    return { success: false, skipped: true }
+  }
 
-    await pusher.trigger(`student-${studentId}`, 'intervention-update', {
+  try {
+    await pusher.trigger(`private-student-${studentId}`, 'intervention-update', {
       interventionId: intervention.id,
       planType: intervention.planType,
       status: intervention.status,
@@ -97,10 +112,13 @@ export async function sendProgressReportNotification(
     concerns: string[]
   }
 ) {
-  try {
-    const pusher = getPusherInstance()
+  const pusher = getPusherInstance()
+  if (!pusher) {
+    return { success: false, skipped: true }
+  }
 
-    await pusher.trigger(`student-${studentId}`, 'progress-report', {
+  try {
+    await pusher.trigger(`private-student-${studentId}`, 'progress-report', {
       reportId: report.id,
       courseName: report.courseName,
       currentGrade: report.currentGrade,

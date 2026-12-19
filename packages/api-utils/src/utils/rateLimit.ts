@@ -310,22 +310,73 @@ export function getRateLimitInfo(c: Context): RateLimitInfo | null {
 /**
  * Sliding window rate limiter (more accurate than token bucket)
  */
-class SlidingWindowRateLimiter {
+export class SlidingWindowRateLimiter {
   private requests: Map<string, number[]> = new Map();
+  private maxEntries: number;
 
   constructor(
     private maxRequests: number,
-    private windowMs: number
-  ) {}
+    private windowMs: number,
+    maxEntries = 10_000
+  ) {
+    this.maxEntries = maxEntries;
+  }
 
   /**
-   * Clean old requests outside the window
+   * Number of active keys currently tracked
    */
-  private cleanOldRequests(key: string, now: number): void {
-    const requests = this.requests.get(key) || [];
+  get size(): number {
+    return this.requests.size;
+  }
+
+  /**
+   * Clean old requests outside the window; delete empty keys to avoid memory leaks
+   */
+  private cleanOldRequests(key: string, now: number): number[] {
+    const requests = this.requests.get(key);
+    if (!requests) {
+      return [];
+    }
     const cutoff = now - this.windowMs;
     const validRequests = requests.filter((timestamp) => timestamp > cutoff);
+    if (validRequests.length === 0) {
+      this.requests.delete(key);
+      return [];
+    }
     this.requests.set(key, validRequests);
+    return validRequests;
+  }
+
+  /**
+   * Sweep all expired entries across the map
+   */
+  cleanup(now: number = Date.now()): void {
+    const cutoff = now - this.windowMs;
+    for (const [key, timestamps] of this.requests.entries()) {
+      const valid = timestamps.filter((ts) => ts > cutoff);
+      if (valid.length === 0) {
+        this.requests.delete(key);
+      } else if (valid.length !== timestamps.length) {
+        this.requests.set(key, valid);
+      }
+    }
+  }
+
+  /**
+   * Enforce maxEntries cap before inserting a new key
+   */
+  private ensureCapacity(key: string, now: number): void {
+    if (this.requests.has(key) || this.requests.size < this.maxEntries) {
+      return;
+    }
+
+    this.cleanup(now);
+
+    while (this.requests.size >= this.maxEntries) {
+      const oldestKey = this.requests.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.requests.delete(oldestKey);
+    }
   }
 
   /**
@@ -333,12 +384,11 @@ class SlidingWindowRateLimiter {
    */
   check(key: string): { allowed: boolean; remaining: number; reset: number } {
     const now = Date.now();
-    this.cleanOldRequests(key, now);
-
-    const requests = this.requests.get(key) || [];
+    const requests = this.cleanOldRequests(key, now);
     const allowed = requests.length < this.maxRequests;
 
     if (allowed) {
+      this.ensureCapacity(key, now);
       requests.push(now);
       this.requests.set(key, requests);
     }
@@ -369,7 +419,11 @@ class SlidingWindowRateLimiter {
  * Create sliding window rate limiter middleware
  */
 export function slidingWindowRateLimit(config: RateLimitConfig): MiddlewareHandler {
-  const limiter = new SlidingWindowRateLimiter(config.maxRequests, config.windowMs);
+  const limiter = new SlidingWindowRateLimiter(
+    config.maxRequests,
+    config.windowMs,
+    config.maxEntries ?? 10_000
+  );
   const keyPrefix = config.keyPrefix || 'ratelimit';
 
   return async (c: Context, next) => {

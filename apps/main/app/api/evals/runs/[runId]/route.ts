@@ -1,83 +1,60 @@
 import { NextResponse } from 'next/server';
+import { prisma } from '@aah/database';
 import type { EvalRunDetailsReport, EvalRunDetailsResult } from '@/lib/types/evals';
+import { requireEvalsAccess } from '../../auth';
 
 export async function GET(
   _request: Request,
-  props: { params: Promise<{ runId: string }> },
+  props: { params: Promise<{ runId: string }> }
 ) {
+  const authError = await requireEvalsAccess();
+  if (authError) return authError;
   const params = await props.params;
   try {
     const { runId } = params;
 
-    // TODO: Replace with actual database query
-    const mockReport: EvalRunDetailsReport = {
-      id: runId,
+    const run = await prisma.evalRun.findUnique({
+      where: { id: runId },
+      include: { results: true, metrics: true },
+    });
+
+    if (!run) {
+      return NextResponse.json({ error: 'Evaluation run not found' }, { status: 404 });
+    }
+
+    const report: EvalRunDetailsReport = {
+      id: run.id,
       metrics: {
-        totalTests: 50,
-        passedTests: 47,
-        failedTests: 3,
-        passRate: 0.94,
-        totalCost: 0.45,
-        categoryBreakdown: {
-          'Initial Eligibility': {
-            totalTests: 20,
-            passedTests: 19,
-            failedTests: 1,
-            passRate: 0.95,
-            averageScore: 0.95,
-            averageLatencyMs: 1100,
-          },
-          'Continuing Eligibility': {
-            totalTests: 15,
-            passedTests: 14,
-            failedTests: 1,
-            passRate: 0.933,
-            averageScore: 0.933,
-            averageLatencyMs: 1250,
-          },
-          'Progress Toward Degree': {
-            totalTests: 15,
-            passedTests: 14,
-            failedTests: 1,
-            passRate: 0.933,
-            averageScore: 0.933,
-            averageLatencyMs: 1250,
-          },
-        },
+        totalTests: run.metrics?.totalTests ?? run.results.length,
+        passedTests:
+          run.metrics?.passedTests ?? run.results.filter((r) => r.passed).length,
+        failedTests:
+          run.metrics?.failedTests ?? run.results.filter((r) => !r.passed).length,
+        passRate: run.metrics?.passRate ?? 0,
+        totalCost: run.metrics?.totalCost ?? 0,
+        categoryBreakdown: (run.metrics?.categoryBreakdown ??
+          {}) as unknown as EvalRunDetailsReport['metrics']['categoryBreakdown'],
       },
     };
 
-    const mockResults: EvalRunDetailsResult[] = Array.from({ length: 50 }, (_, i) => ({
-      testCaseId: `test-${i + 1}`,
-      input: {
-        studentId: `student-${i + 1}`,
-        gpa: 2.5 + Math.random(),
-        creditHours: 12 + Math.floor(Math.random() * 6),
-      },
-      expected: {
-        eligible: i % 17 !== 0,
-        issues: i % 17 === 0 ? ['GPA below minimum'] : [],
-      },
-      actual: {
-        eligible: i % 17 !== 0,
-        issues: i % 17 === 0 ? ['GPA below minimum'] : [],
-      },
+    const results: EvalRunDetailsResult[] = run.results.map((r) => ({
+      testCaseId: r.testCaseId,
+      input: r.input,
+      expected: r.expected,
+      actual: r.actual,
       score: {
-        passed: i % 17 !== 0,
-        score: i % 17 !== 0 ? 1.0 : 0.0,
+        passed: r.passed,
+        score: r.score,
       },
       metadata: {
-        modelId: 'gpt-4',
-        latency: 1000 + Math.random() * 500,
-        cost: 0.009,
-        timestamp: new Date(),
+        modelId: run.modelId,
+        latency: r.latencyMs,
+        cost: r.cost,
+        timestamp: r.createdAt,
       },
     }));
 
-    return NextResponse.json({
-      report: mockReport,
-      results: mockResults,
-    });
+    return NextResponse.json({ report, results });
   } catch (error) {
     console.error('Error fetching eval run:', error);
     return NextResponse.json({ error: 'Failed to fetch eval run' }, { status: 500 });

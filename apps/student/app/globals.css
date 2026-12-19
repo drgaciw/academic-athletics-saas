@@ -2,7 +2,7 @@
 
 @source "../app/**/*.{js,ts,jsx,tsx,mdx}";
 @source "../components/**/*.{js,ts,jsx,tsx,mdx}";
-@source "../../packages/ui/**/*.{js,ts,jsx,tsx,mdx}";
+@source "../../../packages/ui/**/*.{js,ts,jsx,tsx,mdx}";
 
 @theme {
   --color-border: hsl(var(--border));
@@ -24,6 +24,17 @@
   --color-popover-foreground: hsl(var(--popover-foreground));
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-accent: var(--brand-accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--error);
+  --color-info: var(--info);
+  --color-status-eligible: var(--eligible);
+  --color-status-at-risk: var(--at-risk);
+  --color-status-ineligible: var(--ineligible);
+  --color-status-pending-review: var(--pending-review);
 }
 
 @import '@aah/ui/styles/tokens.css';

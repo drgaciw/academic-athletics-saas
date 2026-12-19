@@ -8,10 +8,16 @@ import { z } from 'zod'
 import { createTool } from '../lib/tool-registry'
 import type { ToolExecutionContext } from '../types/agent.types'
 import { Resend } from 'resend'
-
-// Initialize Resend client
-const resend = new Resend(process.env.RESEND_API_KEY)
 import { integrationService, userService, monitoringService, serviceClients } from '../lib/service-client'
+
+let resendClient: Resend | null = null
+
+function getResendClient(): Resend {
+  if (!resendClient) {
+    resendClient = new Resend(process.env.RESEND_API_KEY)
+  }
+  return resendClient
+}
 
 /**
  * Send Email
@@ -54,7 +60,7 @@ export const sendEmail = createTool({
     }
 
     try {
-      const response = await resend.emails.send({
+      const response = await getResendClient().emails.send({
         from: 'Academics <onboarding@resend.dev>', // Default sender, can be configured
         to: params.to,
         cc: params.cc,

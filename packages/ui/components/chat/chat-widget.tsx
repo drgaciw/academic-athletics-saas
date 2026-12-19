@@ -34,6 +34,10 @@ export interface ChatWidgetProps {
   className?: string
   /** PRD v2.2 — show persistent compliance authority banner (student-facing AI). */
   showStudentEligibilityDisclaimer?: boolean
+  /** Start expanded (useful for dedicated /chat pages). */
+  defaultOpen?: boolean
+  /** Render inline inside a flex container rather than fixed floating overlay. */
+  embedded?: boolean
 }
 
 export function ChatWidget({
@@ -45,8 +49,10 @@ export function ChatWidget({
   onStop,
   className,
   showStudentEligibilityDisclaimer = false,
+  defaultOpen = false,
+  embedded = false,
 }: ChatWidgetProps) {
-  const [isOpen, setIsOpen] = React.useState(false)
+  const [isOpen, setIsOpen] = React.useState(defaultOpen || embedded)
   const [isFullscreen, setIsFullscreen] = React.useState(false)
 
   // Keyboard shortcuts
@@ -67,7 +73,7 @@ export function ChatWidget({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen])
 
-  if (!isOpen) {
+  if (!isOpen && !embedded) {
     return (
       <button
         onClick={() => setIsOpen(true)}
@@ -82,7 +88,6 @@ export function ChatWidget({
           'hover:bg-brand-primary/90 transition-all',
           'flex items-center justify-center',
           'focus:outline-none focus:ring-2 focus:ring-brand-primary focus:ring-offset-2',
-          'md:bottom-center', // Mobile: bottom-center
           className
         )}
         aria-label="Open AI Assistant"
@@ -95,26 +100,30 @@ export function ChatWidget({
   return (
     <div
       className={cn(
-        'fixed z-50',
-        isFullscreen
-          ? 'inset-0'
-          : 'bottom-4 right-4 md:bottom-6 md:right-6 w-full md:w-[400px] h-[600px]',
-        'max-w-full max-h-[calc(100vh-2rem)]',
-        'md:max-h-[600px]',
-        'flex flex-col',
-        'bg-white rounded-lg shadow-2xl border border-gray-200',
+        embedded
+          ? 'relative w-full h-full flex flex-col bg-white'
+          : cn(
+              'fixed z-50',
+              isFullscreen
+                ? 'inset-0'
+                : 'bottom-4 right-4 md:bottom-6 md:right-6 w-[calc(100vw-2rem)] md:w-[400px] h-[600px]',
+              'max-w-full max-h-[calc(100vh-2rem)]',
+              'md:max-h-[600px]',
+              'flex flex-col',
+              'bg-white rounded-lg shadow-2xl border border-gray-200'
+            ),
         className
       )}
     >
       <ChatHeader
-        onMinimize={() => setIsOpen(false)}
-        onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+        onMinimize={embedded ? undefined : () => setIsOpen(false)}
+        onToggleFullscreen={embedded ? undefined : () => setIsFullscreen(!isFullscreen)}
         isFullscreen={isFullscreen}
       />
 
       {showStudentEligibilityDisclaimer ? <StudentEligibilityDisclaimer /> : null}
 
-      <MessageList messages={messages} isLoading={isLoading} />
+      <MessageList messages={messages} isLoading={isLoading} onSelectPrompt={onInputChange} />
 
       <ChatInput
         value={input}

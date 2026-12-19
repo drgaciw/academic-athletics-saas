@@ -17,6 +17,56 @@ interface LoggerConfig {
 }
 
 /**
+ * Request logger middleware options
+ */
+export interface RequestLoggerOptions {
+  /**
+   * Request paths to exclude from request/response logging.
+   * @default ['/health']
+   */
+  excludePaths?: string[];
+
+  /**
+   * Case-insensitive substrings identifying sensitive query parameter keys to redact.
+   */
+  sensitiveQueryKeys?: string[];
+}
+
+const DEFAULT_SENSITIVE_QUERY_KEYS = [
+  'token',
+  'secret',
+  'password',
+  'email',
+  'apikey',
+  'api_key',
+  'code',
+  'authorization',
+];
+
+/**
+ * JSON.stringify that safely handles BigInt values and circular references.
+ */
+function safeStringify(value: unknown, space?: number): string {
+  const seen = new WeakSet<object>();
+  return JSON.stringify(
+    value,
+    (_key, val: unknown) => {
+      if (typeof val === 'bigint') {
+        return val.toString();
+      }
+      if (typeof val === 'object' && val !== null) {
+        if (seen.has(val)) {
+          return '[Circular]';
+        }
+        seen.add(val);
+      }
+      return val;
+    },
+    space
+  );
+}
+
+/**
  * Log level priorities (lower number = higher priority)
  */
 const LOG_LEVELS: Record<LogLevel, number> = {
@@ -37,7 +87,7 @@ export class Logger {
     this.config = {
       minLevel: 'info',
       includeTimestamp: true,
-      prettyPrint: process.env.NODE_ENV !== 'production',
+      prettyPrint: process.env.NODE_ENV === 'development',
       ...config,
     };
   }
@@ -64,9 +114,9 @@ export class Logger {
     };
 
     if (this.config.prettyPrint) {
-      console.log(JSON.stringify(logData, null, 2));
+      console.log(safeStringify(logData, 2));
     } else {
-      console.log(JSON.stringify(logData));
+      console.log(safeStringify(logData));
     }
   }
 
@@ -250,13 +300,23 @@ export function extractRequestContext(c: Context): RequestContext {
 /**
  * Request logging middleware for Hono
  */
-export function requestLogger(logger: Logger) {
+export function requestLogger(logger: Logger, options: RequestLoggerOptions = {}) {
+  const excludePaths = options.excludePaths ?? ['/health'];
+  const sensitiveQueryKeys = options.sensitiveQueryKeys ?? DEFAULT_SENSITIVE_QUERY_KEYS;
+
   return async (c: Context, next: () => Promise<void>) => {
-    const start = Date.now();
     const requestId = c.get('requestId') || generateRequestId();
 
     // Store request ID in context
     c.set('requestId', requestId);
+
+    if (excludePaths.includes(c.req.path)) {
+      await next();
+      return;
+    }
+
+    const start = Date.now();
+    const redactedQuery = redactSensitiveData(c.req.query(), sensitiveQueryKeys);
 
     // Log incoming request
     logger.info(`Incoming request: ${c.req.method} ${c.req.path}`, {
@@ -264,7 +324,7 @@ export function requestLogger(logger: Logger) {
       requestId,
       method: c.req.method,
       path: c.req.path,
-      query: c.req.query(),
+      query: redactedQuery,
       ip: c.req.header('x-forwarded-for') || c.req.header('x-real-ip'),
       userAgent: c.req.header('user-agent'),
     });
@@ -368,25 +428,54 @@ export class PerformanceLogger {
   }
 }
 
+function redactValue(
+  value: unknown,
+  sensitiveKeys: string[],
+  seen: WeakSet<object>
+): unknown {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  if (value instanceof Date || value instanceof RegExp) {
+    return value;
+  }
+
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => redactValue(item, sensitiveKeys, seen));
+    }
+
+    const record = value as Record<string, unknown>;
+    const redacted: Record<string, unknown> = {};
+    for (const key of Object.keys(record)) {
+      if (
+        sensitiveKeys.some((sensitive) =>
+          key.toLowerCase().includes(sensitive.toLowerCase())
+        )
+      ) {
+        redacted[key] = '***REDACTED***';
+      } else {
+        redacted[key] = redactValue(record[key], sensitiveKeys, seen);
+      }
+    }
+    return redacted;
+  } finally {
+    seen.delete(value);
+  }
+}
+
 /**
- * Redact sensitive data from logs
+ * Redact sensitive data from logs (cycle-safe, preserves arrays)
  */
 export function redactSensitiveData(
   data: Record<string, unknown>,
   sensitiveKeys: string[] = ['password', 'token', 'secret', 'apiKey', 'authorization']
 ): Record<string, unknown> {
-  const redacted = { ...data };
-
-  for (const key of Object.keys(redacted)) {
-    if (sensitiveKeys.some((sensitive) => key.toLowerCase().includes(sensitive.toLowerCase()))) {
-      redacted[key] = '***REDACTED***';
-    } else if (typeof redacted[key] === 'object' && redacted[key] !== null) {
-      redacted[key] = redactSensitiveData(
-        redacted[key] as Record<string, unknown>,
-        sensitiveKeys
-      );
-    }
-  }
-
-  return redacted;
+  return redactValue(data, sensitiveKeys, new WeakSet<object>()) as Record<string, unknown>;
 }

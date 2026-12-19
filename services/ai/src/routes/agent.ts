@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { stream } from 'hono/streaming'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
@@ -16,6 +16,34 @@ import {
   type WorkflowResult,
 } from '@aah/ai'
 import { applyAgentEligibilityGuard } from '../services/agentEligibilityGuard'
+import { normalizeAiRole } from '../services/eligibilityResponseGuard'
+
+type AuthenticatedUserContext = {
+  id?: string
+  userId?: string
+  clerkId?: string
+  role?: string
+}
+
+function resolveAgentUser(
+  c: Context,
+  bodyUserId?: string
+): { authUserId: string | undefined; userRole: string | undefined } {
+  const authUser = c.get('user') as AuthenticatedUserContext | undefined
+  if (authUser && typeof authUser === 'object') {
+    const normalized = authUser.role ? normalizeAiRole(String(authUser.role)) : undefined
+    return {
+      authUserId: authUser.userId || authUser.id || authUser.clerkId,
+      userRole: normalized || undefined,
+    }
+  }
+
+  const headerRole = c.req.header('X-User-Role')
+  return {
+    authUserId: c.req.header('X-User-Id') || bodyUserId || undefined,
+    userRole: headerRole ? normalizeAiRole(headerRole) || undefined : undefined,
+  }
+}
 
 export const agentRouter = new Hono()
 
@@ -92,7 +120,7 @@ async function buildAgentRequest(
 agentRouter.post('/execute', zValidator('json', AgentExecutionSchema), async (c) => {
   try {
     const request = c.req.valid('json')
-    const authUserId = c.req.header('X-User-Id') || request.userId
+    const { authUserId, userRole } = resolveAgentUser(c, request.userId)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -120,7 +148,6 @@ agentRouter.post('/execute', zValidator('json', AgentExecutionSchema), async (c)
     )
 
     const result = await globalOrchestrator.executeSmartWorkflow(agentRequest)
-    const userRole = c.req.header('X-User-Role')
     const guardedResponse = await applyAgentEligibilityGuard(result.response.content, {
       authUserId,
       userRole,
@@ -170,7 +197,7 @@ agentRouter.post('/execute', zValidator('json', AgentExecutionSchema), async (c)
 agentRouter.post('/stream', zValidator('json', AgentExecutionSchema), async (c) => {
   try {
     const request = c.req.valid('json')
-    const authUserId = c.req.header('X-User-Id') || request.userId
+    const { authUserId, userRole } = resolveAgentUser(c, request.userId)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -222,7 +249,6 @@ agentRouter.post('/stream', zValidator('json', AgentExecutionSchema), async (c) 
         )
 
         const result = await globalOrchestrator.executeSmartWorkflow(agentRequest)
-        const userRole = c.req.header('X-User-Role')
         const guardedResponse = await applyAgentEligibilityGuard(result.response.content, {
           authUserId,
           userRole,
@@ -301,7 +327,7 @@ agentRouter.post('/stream', zValidator('json', AgentExecutionSchema), async (c) 
 agentRouter.post('/workflow/transfer', zValidator('json', TransferWorkflowSchema), async (c) => {
   try {
     const request = c.req.valid('json')
-    const authUserId = c.req.header('X-User-Id') || request.userId
+    const { authUserId, userRole } = resolveAgentUser(c, request.userId)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -328,7 +354,6 @@ agentRouter.post('/workflow/transfer', zValidator('json', TransferWorkflowSchema
     }
 
     const result = await globalOrchestrator.executeTransferCreditWorkflow(agentRequest)
-    const userRole = c.req.header('X-User-Role')
     const guardedResponse = await applyAgentEligibilityGuard(result.response.content, {
       authUserId,
       userRole,
@@ -365,8 +390,11 @@ agentRouter.post('/workflow/transfer', zValidator('json', TransferWorkflowSchema
  */
 agentRouter.post('/workflow/smart', zValidator('json', AgentExecutionSchema), async (c) => {
   const request = c.req.valid('json')
+  const { authUserId, userRole } = resolveAgentUser(c, request.userId)
   const headers = new Headers(c.req.raw.headers)
   headers.set('Content-Type', 'application/json')
+  if (authUserId) headers.set('X-User-Id', authUserId)
+  if (userRole) headers.set('X-User-Role', userRole)
 
   const executeUrl = c.req.url.replace('/workflow/smart', '/execute')
   const executeReq = new Request(executeUrl, {
@@ -391,7 +419,7 @@ agentRouter.post('/workflow/smart', zValidator('json', AgentExecutionSchema), as
  * GET /api/ai/agent/workflows/active - List in-memory active orchestrator workflows
  */
 agentRouter.get('/workflows/active', async (c) => {
-  const authUserId = c.req.header('X-User-Id')
+  const { authUserId } = resolveAgentUser(c)
   if (!authUserId) {
     return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
   }
@@ -416,8 +444,11 @@ agentRouter.get('/workflows/active', async (c) => {
  */
 agentRouter.post('/advising', zValidator('json', AgentExecutionSchema.omit({ agentType: true })), async (c) => {
   const request = c.req.valid('json')
+  const { authUserId, userRole } = resolveAgentUser(c, request.userId)
   const headers = new Headers(c.req.raw.headers)
   headers.set('Content-Type', 'application/json')
+  if (authUserId) headers.set('X-User-Id', authUserId)
+  if (userRole) headers.set('X-User-Role', userRole)
   
   const executeUrl = c.req.url.replace('/advising', '/execute')
   const executeReq = new Request(executeUrl, {
@@ -434,8 +465,11 @@ agentRouter.post('/advising', zValidator('json', AgentExecutionSchema.omit({ age
  */
 agentRouter.post('/compliance', zValidator('json', AgentExecutionSchema.omit({ agentType: true })), async (c) => {
   const request = c.req.valid('json')
+  const { authUserId, userRole } = resolveAgentUser(c, request.userId)
   const headers = new Headers(c.req.raw.headers)
   headers.set('Content-Type', 'application/json')
+  if (authUserId) headers.set('X-User-Id', authUserId)
+  if (userRole) headers.set('X-User-Role', userRole)
   
   const executeUrl = c.req.url.replace('/compliance', '/execute')
   const executeReq = new Request(executeUrl, {
@@ -452,8 +486,11 @@ agentRouter.post('/compliance', zValidator('json', AgentExecutionSchema.omit({ a
  */
 agentRouter.post('/intervention', zValidator('json', AgentExecutionSchema.omit({ agentType: true })), async (c) => {
   const request = c.req.valid('json')
+  const { authUserId, userRole } = resolveAgentUser(c, request.userId)
   const headers = new Headers(c.req.raw.headers)
   headers.set('Content-Type', 'application/json')
+  if (authUserId) headers.set('X-User-Id', authUserId)
+  if (userRole) headers.set('X-User-Role', userRole)
   
   const executeUrl = c.req.url.replace('/intervention', '/execute')
   const executeReq = new Request(executeUrl, {
@@ -470,8 +507,11 @@ agentRouter.post('/intervention', zValidator('json', AgentExecutionSchema.omit({
  */
 agentRouter.post('/admin', zValidator('json', AgentExecutionSchema.omit({ agentType: true })), async (c) => {
   const request = c.req.valid('json')
+  const { authUserId, userRole } = resolveAgentUser(c, request.userId)
   const headers = new Headers(c.req.raw.headers)
   headers.set('Content-Type', 'application/json')
+  if (authUserId) headers.set('X-User-Id', authUserId)
+  if (userRole) headers.set('X-User-Role', userRole)
   
   const executeUrl = c.req.url.replace('/admin', '/execute')
   const executeReq = new Request(executeUrl, {
@@ -560,7 +600,7 @@ agentRouter.post('/cancel/:taskId', async (c) => {
 agentRouter.get('/history/:userId', async (c) => {
   try {
     const userId = c.req.param('userId')
-    const authUserId = c.req.header('X-User-Id')
+    const { authUserId } = resolveAgentUser(c)
 
     // Verify user can access this history
     if (authUserId !== userId) {
@@ -609,8 +649,7 @@ agentRouter.get('/history/:userId', async (c) => {
  */
 agentRouter.get('/audit/logs', async (c) => {
   try {
-    const authUserId = c.req.header('X-User-Id')
-    const userRole = c.req.header('X-User-Role')
+    const { authUserId, userRole } = resolveAgentUser(c)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -657,8 +696,7 @@ agentRouter.get('/audit/logs', async (c) => {
  */
 agentRouter.get('/audit/statistics', async (c) => {
   try {
-    const authUserId = c.req.header('X-User-Id')
-    const userRole = c.req.header('X-User-Role')
+    const { authUserId, userRole } = resolveAgentUser(c)
 
     if (!authUserId) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'User ID required' } }, 401)
@@ -697,8 +735,7 @@ agentRouter.get('/audit/statistics', async (c) => {
 agentRouter.get('/audit/activity/:userId', async (c) => {
   try {
     const userId = c.req.param('userId')
-    const authUserId = c.req.header('X-User-Id')
-    const userRole = c.req.header('X-User-Role')
+    const { authUserId, userRole } = resolveAgentUser(c)
 
     // Users can only see their own activity, admins can see anyone's
     if (authUserId !== userId && userRole !== 'ADMIN') {
@@ -736,7 +773,7 @@ agentRouter.get('/audit/activity/:userId', async (c) => {
  */
 agentRouter.get('/audit/compliance', async (c) => {
   try {
-    const userRole = c.req.header('X-User-Role')
+    const { userRole } = resolveAgentUser(c)
 
     if (userRole !== 'ADMIN') {
       return c.json({

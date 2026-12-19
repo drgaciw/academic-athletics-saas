@@ -53,6 +53,37 @@ export function log(
   }
 }
 
+const SENSITIVE_HEADER_KEYS = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'x-regulation-cron-secret',
+  'svix-signature',
+  'x-csrf-token',
+  'x-clerk-auth-token',
+]);
+
+const SENSITIVE_QUERY_PARAM_PATTERN =
+  /token|secret|key|pass|auth|jwt|sig|code|session|credential/i;
+
+function redactHeaders(headers: Headers): Record<string, string> {
+  const sanitized: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    sanitized[key] = SENSITIVE_HEADER_KEYS.has(key.toLowerCase()) ? '[REDACTED]' : value;
+  });
+  return sanitized;
+}
+
+function redactQueryParams(searchParams: URLSearchParams): Record<string, string> {
+  const sanitized: Record<string, string> = {};
+  searchParams.forEach((value, key) => {
+    sanitized[key] = SENSITIVE_QUERY_PARAM_PATTERN.test(key) ? '[REDACTED]' : value;
+  });
+  return sanitized;
+}
+
 /**
  * Logs incoming API request
  */
@@ -60,13 +91,29 @@ export function logRequest(
   request: NextRequest,
   context?: RequestContext
 ): void {
+  let pathname = '/';
+  let query: Record<string, string> = {};
+
+  try {
+    const parsedUrl = new URL(request.url, 'http://localhost');
+    pathname = parsedUrl.pathname;
+    query = redactQueryParams(parsedUrl.searchParams);
+  } catch {
+    pathname = '[invalid-url]';
+  }
+
+  if (pathname === '/api/health' || pathname.endsWith('/api/health')) {
+    return;
+  }
+
   log(
     LogLevel.INFO,
     'Incoming request',
     {
       method: request.method,
-      url: request.url,
-      headers: Object.fromEntries(request.headers.entries()),
+      pathname,
+      query,
+      headers: redactHeaders(request.headers),
     },
     context
   );

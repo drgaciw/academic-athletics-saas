@@ -159,6 +159,7 @@ app.post('/sync', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Calendar sync route error:', error);
     return c.json(
       {
@@ -237,6 +238,7 @@ app.put('/update', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Calendar update route error:', error);
     return c.json(
       {
@@ -316,6 +318,7 @@ app.delete('/delete', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Calendar delete route error:', error);
     return c.json(
       {

@@ -13,27 +13,42 @@ type StudentFormProps = {
   onUpdate?: (id: string, data: Partial<StudentFormData>) => Promise<{ success: boolean; error?: string }>
 }
 
+const DEFAULT_FORM_DATA: Partial<StudentFormData> = {
+  email: '',
+  firstName: '',
+  lastName: '',
+  studentId: '',
+  sport: '',
+  team: '',
+  gpa: undefined,
+  creditHours: undefined,
+  eligibilityStatus: 'PENDING',
+  academicStanding: '',
+  enrollmentStatus: 'FULL_TIME',
+  major: '',
+  minor: '',
+  advisor: '',
+  expectedGradDate: '',
+}
+
+function buildInitialFormData(initialData?: Partial<StudentFormData>): Partial<StudentFormData> {
+  if (!initialData) {
+    return { ...DEFAULT_FORM_DATA }
+  }
+  const merged: Partial<StudentFormData> = { ...DEFAULT_FORM_DATA }
+  for (const [key, value] of Object.entries(initialData)) {
+    if (value !== undefined) {
+      ;(merged as Record<string, unknown>)[key] = value
+    }
+  }
+  return merged
+}
+
 export function StudentForm({ studentId, initialData, onCreate, onUpdate }: StudentFormProps) {
   const router = useRouter()
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [formData, setFormData] = useState<Partial<StudentFormData>>(
-    initialData || {
-      email: '',
-      firstName: '',
-      lastName: '',
-      studentId: '',
-      sport: '',
-      team: '',
-      gpa: undefined,
-      creditHours: undefined,
-      eligibilityStatus: 'PENDING',
-      academicStanding: '',
-      enrollmentStatus: 'FULL_TIME',
-      major: '',
-      minor: '',
-      advisor: '',
-      expectedGradDate: '',
-    }
+  const [formData, setFormData] = useState<Partial<StudentFormData>>(() =>
+    buildInitialFormData(initialData)
   )
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -44,10 +59,8 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
       let result
 
       if (studentId && onUpdate) {
-        // Update existing student
         result = await onUpdate(studentId, formData)
       } else if (onCreate) {
-        // Create new student
         result = await onCreate(formData as StudentFormData)
       } else {
         throw new Error('No submit handler provided')
@@ -82,7 +95,15 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
     let processedValue: string | number | undefined = value
 
     if (type === 'number') {
-      processedValue = value === '' ? undefined : parseFloat(value)
+      if (value === '') {
+        processedValue = undefined
+      } else if (name === 'creditHours') {
+        const parsed = parseInt(value, 10)
+        processedValue = Number.isNaN(parsed) ? undefined : parsed
+      } else {
+        const parsed = parseFloat(value)
+        processedValue = Number.isNaN(parsed) ? undefined : parsed
+      }
     }
 
     setFormData((prev) => ({
@@ -106,7 +127,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="firstName"
               name="firstName"
-              value={formData.firstName}
+              value={formData.firstName ?? ''}
               onChange={handleChange}
               required
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -121,7 +142,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="lastName"
               name="lastName"
-              value={formData.lastName}
+              value={formData.lastName ?? ''}
               onChange={handleChange}
               required
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -137,7 +158,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
             type="email"
             id="email"
             name="email"
-            value={formData.email}
+            value={formData.email ?? ''}
             onChange={handleChange}
             required
             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -152,7 +173,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
             type="text"
             id="studentId"
             name="studentId"
-            value={formData.studentId}
+            value={formData.studentId ?? ''}
             onChange={handleChange}
             required
             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -172,7 +193,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
             <select
               id="sport"
               name="sport"
-              value={formData.sport}
+              value={formData.sport ?? ''}
               onChange={handleChange}
               required
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -199,7 +220,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="team"
               name="team"
-              value={formData.team || ''}
+              value={formData.team ?? ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="e.g., Varsity, JV"
@@ -241,6 +262,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               name="creditHours"
               value={formData.creditHours ?? ''}
               onChange={handleChange}
+              step="1"
               min="0"
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="e.g., 12"
@@ -255,7 +277,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="major"
               name="major"
-              value={formData.major || ''}
+              value={formData.major ?? ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -269,7 +291,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="minor"
               name="minor"
-              value={formData.minor || ''}
+              value={formData.minor ?? ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -283,7 +305,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="advisor"
               name="advisor"
-              value={formData.advisor || ''}
+              value={formData.advisor ?? ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -297,7 +319,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="date"
               id="expectedGradDate"
               name="expectedGradDate"
-              value={formData.expectedGradDate || ''}
+              value={formData.expectedGradDate ?? ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -317,7 +339,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
             <select
               id="eligibilityStatus"
               name="eligibilityStatus"
-              value={formData.eligibilityStatus || ''}
+              value={formData.eligibilityStatus ?? 'PENDING'}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
@@ -336,7 +358,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
               type="text"
               id="academicStanding"
               name="academicStanding"
-              value={formData.academicStanding || ''}
+              value={formData.academicStanding ?? ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="e.g., Good Standing"
@@ -350,7 +372,7 @@ export function StudentForm({ studentId, initialData, onCreate, onUpdate }: Stud
             <select
               id="enrollmentStatus"
               name="enrollmentStatus"
-              value={formData.enrollmentStatus || ''}
+              value={formData.enrollmentStatus ?? 'FULL_TIME'}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             >

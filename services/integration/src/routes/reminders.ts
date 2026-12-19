@@ -93,6 +93,7 @@ app.post('/', async (c) => {
     });
 
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Create reminder route error:', error);
     return c.json(
       {

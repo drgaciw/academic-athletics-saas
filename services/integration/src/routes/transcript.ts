@@ -127,6 +127,7 @@ app.post('/request', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Transcript request route error:', error);
     return c.json(
       {
@@ -193,6 +194,7 @@ app.post('/request/electronic', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Electronic transcript route error:', error);
     return c.json(
       {
@@ -260,6 +262,7 @@ app.post('/request/physical', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Physical transcript route error:', error);
     return c.json(
       {
@@ -318,12 +321,52 @@ app.post('/request/batch', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Batch transcript route error:', error);
     return c.json(
       {
         error: {
           code: 'INTERNAL_ERROR',
           message: error instanceof Error ? error.message : 'An unexpected error occurred',
+          timestamp: new Date().toISOString(),
+        },
+      },
+      500
+    );
+  }
+});
+
+/**
+ * GET /api/integration/transcript/health
+ * Check transcript service health
+ */
+app.get('/health', async (c) => {
+  try {
+    const connections = await transcriptService.checkConnections();
+
+    return c.json({
+      status:
+        connections.parchment || connections.nsc ? 'healthy' : 'unavailable',
+      providers: {
+        parchment: {
+          connected: connections.parchment,
+          configured:
+            !!process.env.PARCHMENT_API_URL && !!process.env.PARCHMENT_API_KEY,
+        },
+        nsc: {
+          connected: connections.nsc,
+          configured: !!process.env.NSC_API_URL && !!process.env.NSC_API_KEY,
+        },
+      },
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('Transcript health check error:', error);
+    return c.json(
+      {
+        error: {
+          code: 'HEALTH_CHECK_ERROR',
+          message: error instanceof Error ? error.message : 'Health check failed',
           timestamp: new Date().toISOString(),
         },
       },
@@ -513,6 +556,7 @@ app.post('/verify/enrollment', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Enrollment verification route error:', error);
     return c.json(
       {
@@ -575,51 +619,13 @@ app.post('/verify/degree', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('Degree verification route error:', error);
     return c.json(
       {
         error: {
           code: 'INTERNAL_ERROR',
           message: error instanceof Error ? error.message : 'An unexpected error occurred',
-          timestamp: new Date().toISOString(),
-        },
-      },
-      500
-    );
-  }
-});
-
-/**
- * GET /api/integration/transcript/health
- * Check transcript service health
- */
-app.get('/health', async (c) => {
-  try {
-    const connections = await transcriptService.checkConnections();
-
-    return c.json({
-      status:
-        connections.parchment || connections.nsc ? 'healthy' : 'unavailable',
-      providers: {
-        parchment: {
-          connected: connections.parchment,
-          configured:
-            !!process.env.PARCHMENT_API_URL && !!process.env.PARCHMENT_API_KEY,
-        },
-        nsc: {
-          connected: connections.nsc,
-          configured: !!process.env.NSC_API_URL && !!process.env.NSC_API_KEY,
-        },
-      },
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error('Transcript health check error:', error);
-    return c.json(
-      {
-        error: {
-          code: 'HEALTH_CHECK_ERROR',
-          message: error instanceof Error ? error.message : 'Health check failed',
           timestamp: new Date().toISOString(),
         },
       },

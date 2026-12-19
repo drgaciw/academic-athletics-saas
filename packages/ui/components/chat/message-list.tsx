@@ -26,9 +26,16 @@ export interface MessageListProps {
   messages: Message[]
   isLoading: boolean
   className?: string
+  onSelectPrompt?: (prompt: string) => void
 }
 
-export function MessageList({ messages, isLoading, className }: MessageListProps) {
+const STARTER_PROMPTS = [
+  'Can I take MATH 301 next semester?',
+  "What's my current eligibility status?",
+  'Explain NCAA academic requirements',
+]
+
+export function MessageList({ messages, isLoading, className, onSelectPrompt }: MessageListProps) {
   const scrollRef = React.useRef<HTMLDivElement>(null)
 
   // Auto-scroll to bottom when new messages arrive
@@ -62,15 +69,16 @@ export function MessageList({ messages, isLoading, className }: MessageListProps
             Ask me about courses, eligibility, or NCAA rules
           </p>
           <div className="grid gap-2 w-full max-w-sm">
-            <button className="text-left p-3 rounded-lg border border-gray-200 hover:bg-gray-50 text-sm">
-              Can I take MATH 301 next semester?
-            </button>
-            <button className="text-left p-3 rounded-lg border border-gray-200 hover:bg-gray-50 text-sm">
-              What's my current eligibility status?
-            </button>
-            <button className="text-left p-3 rounded-lg border border-gray-200 hover:bg-gray-50 text-sm">
-              Explain NCAA academic requirements
-            </button>
+            {STARTER_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => onSelectPrompt?.(prompt)}
+                className="text-left p-3 rounded-lg border border-gray-200 hover:bg-gray-50 text-sm cursor-pointer"
+              >
+                {prompt}
+              </button>
+            ))}
           </div>
         </div>
       )}

@@ -50,12 +50,12 @@ const baseEnvSchema = z.object({
 // =============================================================================
 
 export const userServiceEnvSchema = baseEnvSchema.extend({
-  PORT: z.coerce.number().default(3001),
+  PORT: z.coerce.number().default(3011),
   SERVICE_NAME: z.string().default('user-service'),
 })
 
 export const advisingServiceEnvSchema = baseEnvSchema.extend({
-  PORT: z.coerce.number().default(3002),
+  PORT: z.coerce.number().default(3012),
   SERVICE_NAME: z.string().default('advising-service'),
   AI_SERVICE_URL: z.string().url(),
 })
@@ -122,8 +122,8 @@ export const jevEnvSchema = z.object({
 export const aiServiceEnvSchema = baseEnvSchema.extend({
   PORT: z.coerce.number().default(3007),
   SERVICE_NAME: z.string().default('ai-service'),
-  OPENAI_API_KEY: z.string().min(1),
-  ANTHROPIC_API_KEY: z.string().min(1),
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
   OPENAI_DEFAULT_MODEL: z.string().default('gpt-4-turbo-preview'),
   ANTHROPIC_DEFAULT_MODEL: z.string().default('claude-3-5-sonnet-20241022'),
   AI_MAX_TOKENS: z.coerce.number().default(4096),

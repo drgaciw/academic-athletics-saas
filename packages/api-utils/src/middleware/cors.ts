@@ -29,26 +29,76 @@ const defaultOptions: CorsOptions = {
   maxAge: 86400, // 24 hours
 };
 
+type OriginDecision =
+  | { allowed: false; allowOriginHeader: null; isWildcard: boolean }
+  | { allowed: true; allowOriginHeader: string; isWildcard: boolean };
+
 /**
- * Check if origin is allowed
+ * Evaluate the CORS origin policy without ever reflecting arbitrary origins for wildcard '*'.
  */
-function isOriginAllowed(
-  origin: string,
-  allowedOrigin: string | string[] | ((origin: string) => boolean)
-): boolean {
+function resolveOriginDecision(
+  requestOrigin: string,
+  allowedOrigin: CorsOptions['origin'],
+  credentials: boolean
+): OriginDecision {
+  if (!allowedOrigin) {
+    return { allowed: false, allowOriginHeader: null, isWildcard: false };
+  }
+
+  if (allowedOrigin === '*') {
+    if (credentials) {
+      return { allowed: false, allowOriginHeader: null, isWildcard: true };
+    }
+    return { allowed: true, allowOriginHeader: '*', isWildcard: true };
+  }
+
   if (typeof allowedOrigin === 'string') {
-    return allowedOrigin === '*' || allowedOrigin === origin;
+    if (requestOrigin && allowedOrigin === requestOrigin) {
+      return { allowed: true, allowOriginHeader: requestOrigin, isWildcard: false };
+    }
+    return { allowed: false, allowOriginHeader: null, isWildcard: false };
   }
 
   if (Array.isArray(allowedOrigin)) {
-    return allowedOrigin.includes(origin);
+    // Check explicit non-wildcard entries first
+    if (requestOrigin && allowedOrigin.some((entry) => entry !== '*' && entry === requestOrigin)) {
+      return { allowed: true, allowOriginHeader: requestOrigin, isWildcard: false };
+    }
+    // Wildcard inside array behaves like wildcard: never reflect, never allow with credentials
+    if (allowedOrigin.includes('*')) {
+      if (credentials) {
+        return { allowed: false, allowOriginHeader: null, isWildcard: true };
+      }
+      return { allowed: true, allowOriginHeader: '*', isWildcard: true };
+    }
+    return { allowed: false, allowOriginHeader: null, isWildcard: false };
   }
 
   if (typeof allowedOrigin === 'function') {
-    return allowedOrigin(origin);
+    if (requestOrigin && allowedOrigin(requestOrigin)) {
+      return { allowed: true, allowOriginHeader: requestOrigin, isWildcard: false };
+    }
+    return { allowed: false, allowOriginHeader: null, isWildcard: false };
   }
 
-  return false;
+  return { allowed: false, allowOriginHeader: null, isWildcard: false };
+}
+
+/**
+ * Append Origin to Vary header without duplicating it.
+ */
+function ensureVaryOrigin(c: Context): void {
+  const existing = c.res.headers.get('Vary');
+  if (!existing) {
+    c.header('Vary', 'Origin');
+    return;
+  }
+  const tokens = existing
+    .split(',')
+    .map((t) => t.trim().toLowerCase());
+  if (!tokens.includes('origin')) {
+    c.header('Vary', `${existing}, Origin`);
+  }
 }
 
 /**
@@ -56,24 +106,27 @@ function isOriginAllowed(
  */
 export function cors(options: CorsOptions = {}): MiddlewareHandler {
   const opts = { ...defaultOptions, ...options };
+  const credentials = Boolean(opts.credentials);
+  const isDynamicOrigin = opts.origin !== '*';
 
   return async (c: Context, next) => {
     const origin = c.req.header('Origin') || '';
     const requestMethod = c.req.method;
+    const decision = resolveOriginDecision(origin, opts.origin, credentials);
 
     // Handle preflight requests
     if (requestMethod === 'OPTIONS') {
       const requestHeaders = c.req.header('Access-Control-Request-Headers');
 
-      // Set CORS headers for preflight
-      if (opts.origin && isOriginAllowed(origin, opts.origin)) {
-        c.header('Access-Control-Allow-Origin', origin);
-      } else if (opts.origin === '*') {
-        c.header('Access-Control-Allow-Origin', '*');
+      if (isDynamicOrigin) {
+        ensureVaryOrigin(c);
       }
 
-      if (opts.credentials) {
-        c.header('Access-Control-Allow-Credentials', 'true');
+      if (decision.allowed && decision.allowOriginHeader) {
+        c.header('Access-Control-Allow-Origin', decision.allowOriginHeader);
+        if (credentials && !decision.isWildcard) {
+          c.header('Access-Control-Allow-Credentials', 'true');
+        }
       }
 
       if (opts.methods) {
@@ -93,15 +146,15 @@ export function cors(options: CorsOptions = {}): MiddlewareHandler {
       return new Response(null, { status: 204, headers: c.res.headers });
     }
 
-    // Set CORS headers for actual requests
-    if (opts.origin && isOriginAllowed(origin, opts.origin)) {
-      c.header('Access-Control-Allow-Origin', origin);
-    } else if (opts.origin === '*') {
-      c.header('Access-Control-Allow-Origin', '*');
+    if (isDynamicOrigin) {
+      ensureVaryOrigin(c);
     }
 
-    if (opts.credentials) {
-      c.header('Access-Control-Allow-Credentials', 'true');
+    if (decision.allowed && decision.allowOriginHeader) {
+      c.header('Access-Control-Allow-Origin', decision.allowOriginHeader);
+      if (credentials && !decision.isWildcard) {
+        c.header('Access-Control-Allow-Credentials', 'true');
+      }
     }
 
     if (opts.exposedHeaders) {

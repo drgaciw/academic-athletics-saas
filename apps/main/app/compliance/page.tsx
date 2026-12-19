@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@aah/database';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@aah/ui';
 import { ExternalLink, Shield } from 'lucide-react';
+import { safeExternalUrl } from '@/lib/security/safe-url';
 
 export default async function ComplianceRegulationPage() {
   const { userId } = await auth();
@@ -152,17 +153,19 @@ export default async function ComplianceRegulationPage() {
                   <Link href={`/compliance/changes/${c.id}`}>
                     <Button variant="outline" size="sm">Details</Button>
                   </Link>
-                  <a
-                    href={c.evidenceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex"
-                  >
-                    <Button variant="ghost" size="sm" type="button">
-                      <ExternalLink className="mr-1 h-4 w-4" />
-                      Evidence
-                    </Button>
-                  </a>
+                  {safeExternalUrl(c.evidenceUrl) && (
+                    <a
+                      href={safeExternalUrl(c.evidenceUrl)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex"
+                    >
+                      <Button variant="ghost" size="sm" type="button">
+                        <ExternalLink className="mr-1 h-4 w-4" />
+                        Evidence
+                      </Button>
+                    </a>
+                  )}
                 </div>
               </div>
             ))

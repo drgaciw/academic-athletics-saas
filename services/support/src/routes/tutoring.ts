@@ -1,9 +1,12 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { validateRequest, validateQuery } from '../middleware/validation'
-import { bookTutoringSchema, tutoringAvailabilitySchema } from '../types'
+import {
+  bookTutoringSchema,
+  tutoringAvailabilitySchema,
+  cancelTutoringSchema,
+} from '../types'
 import { tutoringService } from '../services/tutoringService'
-import { AppError } from '../middleware/errorHandler'
 import { assertStudentProfileAccess } from '../middleware/studentAccess'
 
 const tutoring = new Hono()
@@ -22,24 +25,8 @@ tutoring.post('/book', validateRequest(bookTutoringSchema), async (c) => {
 })
 
 // GET /api/support/tutoring/availability - Check tutor availability
-tutoring.get('/availability', async (c) => {
-  const query = c.req.query()
-
-  // Manual validation for query parameters
-  if (!query.startDate || !query.endDate) {
-    throw new AppError(
-      400,
-      'MISSING_PARAMETERS',
-      'startDate and endDate are required'
-    )
-  }
-
-  const params = {
-    tutorId: query.tutorId,
-    subject: query.subject,
-    startDate: query.startDate,
-    endDate: query.endDate,
-  }
+tutoring.get('/availability', validateQuery(tutoringAvailabilitySchema), async (c) => {
+  const params = c.get('validatedQuery') as z.infer<typeof tutoringAvailabilitySchema>
 
   const availability = await tutoringService.getTutorAvailability(params)
 
@@ -63,13 +50,9 @@ tutoring.get('/sessions/:studentId', async (c) => {
 })
 
 // DELETE /api/support/tutoring/:sessionId - Cancel a tutoring session
-tutoring.delete('/:sessionId', async (c) => {
+tutoring.delete('/:sessionId', validateRequest(cancelTutoringSchema), async (c) => {
   const sessionId = c.req.param('sessionId')
-  const { studentId } = await c.req.json()
-
-  if (!studentId) {
-    throw new AppError(400, 'MISSING_STUDENT_ID', 'studentId is required')
-  }
+  const { studentId } = c.get('validatedData') as z.infer<typeof cancelTutoringSchema>
 
   await assertStudentProfileAccess(c, studentId)
   const session = await tutoringService.cancelSession(sessionId, studentId)

@@ -15,16 +15,17 @@ export default function ChatPage() {
         </p>
       </header>
 
-      <div className="flex-1 relative">
+      <div className="flex-1 min-h-0 relative">
         <ChatWidget
           showStudentEligibilityDisclaimer
+          defaultOpen
+          embedded
           messages={messages}
           input={input}
           isLoading={isLoading}
           onInputChange={onInputChange}
           onSubmit={handleSubmit}
           onStop={stop}
-          className="!fixed !inset-0 !w-full !h-full !max-w-none !max-h-none !rounded-none"
         />
       </div>
     </div>

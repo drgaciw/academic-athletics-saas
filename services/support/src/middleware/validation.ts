@@ -4,8 +4,14 @@ import { AppError } from './errorHandler'
 
 export const validateRequest = (schema: ZodSchema): MiddlewareHandler => {
   return async (c: Context, next: Next) => {
+    let body: unknown
     try {
-      const body = await c.req.json()
+      body = await c.req.json()
+    } catch {
+      throw new AppError(400, 'INVALID_JSON', 'Invalid JSON request body')
+    }
+
+    try {
       const validatedData = schema.parse(body)
       c.set('validatedData', validatedData)
       await next()

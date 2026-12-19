@@ -16,6 +16,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { existsSync, readFileSync } from 'node:fs'
+import { timingSafeEqual } from 'node:crypto'
 import { resolve } from 'node:path'
 import {
   correlationMiddleware,
@@ -24,9 +25,14 @@ import {
 } from '@aah/auth'
 import {
   createLogger,
+  createErrorHandler,
   requestLogger,
   errorLogger,
   successResponse,
+  securityHeadersMiddleware,
+  parseAllowedOrigins,
+  startNodeServer,
+  shouldStartNodeServer,
 } from '@aah/api-utils'
 import { validateEnv, complianceServiceEnvSchema } from '@aah/config/env'
 
@@ -79,6 +85,9 @@ const app = new Hono()
 // GLOBAL MIDDLEWARE
 // =============================================================================
 
+// Global security headers before CORS, auth, and routes
+app.use('*', securityHeadersMiddleware())
+
 // Correlation ID for distributed tracing
 app.use('*', correlationMiddleware({
   headerName: 'X-Correlation-ID',
@@ -91,7 +100,7 @@ app.use('*', errorLogger(logger))
 
 // CORS configuration
 app.use('*', cors({
-  origin: env.ALLOWED_ORIGINS.split(',').map(o => o.trim()),
+  origin: parseAllowedOrigins(env.ALLOWED_ORIGINS, { credentials: env.CORS_CREDENTIALS }),
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowHeaders: [
     'Content-Type',
@@ -103,12 +112,11 @@ app.use('*', cors({
   maxAge: 86400,
 }))
 
-// Rate limiting
+// Public rate limiting (skips /health and /api/*; /api/* is rate-limited post-auth)
 app.use('*', rateLimitMiddleware({
   windowMs: env.RATE_LIMIT_WINDOW,
   max: env.RATE_LIMIT_MAX_REQUESTS,
-  maxAuthenticated: 200,
-  maxAdmin: 1000,
+  skip: (c) => c.req.path === '/health' || c.req.path.startsWith('/api/'),
 }))
 
 // =============================================================================
@@ -170,10 +178,11 @@ app.get('/info', (c) => {
  */
 app.post('/internal/cron/regulation-check', async (c) => {
   const correlationId = c.get('correlationId') as string | undefined
-  const secret = c.req.header('X-Regulation-Cron-Secret')
+  const secret = c.req.header('X-Regulation-Cron-Secret') ?? ''
+  const expected = env.REGULATION_CRON_SECRET?.trim() ?? ''
 
-  if (env.NODE_ENV === 'production' && !env.REGULATION_CRON_SECRET) {
-    logger.error('REGULATION_CRON_SECRET is required in production')
+  if (!expected) {
+    logger.error('REGULATION_CRON_SECRET is required for cron endpoint')
     return c.json(
       {
         success: false,
@@ -186,10 +195,10 @@ app.post('/internal/cron/regulation-check', async (c) => {
     )
   }
 
+  const secretBuf = Buffer.from(secret)
+  const expectedBuf = Buffer.from(expected)
   const allowed =
-    env.REGULATION_CRON_SECRET === undefined ||
-    env.REGULATION_CRON_SECRET === '' ||
-    secret === env.REGULATION_CRON_SECRET
+    secretBuf.length === expectedBuf.length && timingSafeEqual(secretBuf, expectedBuf)
 
   if (!allowed) {
     return c.json(
@@ -226,8 +235,14 @@ app.post('/internal/cron/regulation-check', async (c) => {
 // PROTECTED ROUTES (require authentication)
 // =============================================================================
 
-// Apply authentication to all /api routes
+// Apply authentication and post-auth tiered rate limiting to all /api routes
 app.use('/api/*', requireAuth())
+app.use('/api/*', rateLimitMiddleware({
+  windowMs: env.RATE_LIMIT_WINDOW,
+  max: env.RATE_LIMIT_MAX_REQUESTS,
+  maxAuthenticated: 200,
+  maxAdmin: 1000,
+}))
 
 // Mount route handlers
 app.route('/api/compliance', checkEligibilityRoutes)
@@ -264,27 +279,7 @@ app.notFound((c) => {
 /**
  * Global error handler
  */
-app.onError((err, c) => {
-  const correlationId = c.get('correlationId') as string | undefined
-  
-  logger.error('Unhandled error', err, {
-    correlationId,
-    path: c.req.path,
-    method: c.req.method,
-  })
-  
-  return c.json({
-    success: false,
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: env.NODE_ENV === 'production' 
-        ? 'An unexpected error occurred' 
-        : err.message,
-      timestamp: new Date().toISOString(),
-      requestId: correlationId,
-    },
-  }, 500)
-})
+app.onError(createErrorHandler(logger))
 
 // =============================================================================
 // SERVER STARTUP
@@ -305,8 +300,9 @@ export default {
   fetch: app.fetch,
 }
 
-// For local development with tsx
-if (env.NODE_ENV === 'development') {
+// Start Node.js HTTP server when not running under Jest, Bun, or Vercel serverless
+if (shouldStartNodeServer()) {
+  startNodeServer(app.fetch, port)
   console.log(`🚀 Compliance Service running on http://localhost:${port}`)
   console.log(`📊 Health check: http://localhost:${port}/health`)
   console.log(`📖 Service info: http://localhost:${port}/info`)

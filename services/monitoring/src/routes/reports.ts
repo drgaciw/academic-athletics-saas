@@ -43,6 +43,7 @@ app.post('/', async (c) => {
       data: report,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error submitting progress report:', error)
 
     if (error.name === 'ZodError') {
@@ -91,6 +92,30 @@ app.get('/student/:studentId', async (c) => {
         error: {
           code: 'REPORTS_FETCH_ERROR',
           message: error.message || 'Failed to fetch progress reports',
+          timestamp: new Date().toISOString(),
+        },
+      },
+      500
+    )
+  }
+})
+
+// GET /api/monitoring/progress-report/unreviewed
+app.get('/unreviewed', async (c) => {
+  try {
+    const reports = await getUnreviewedReports()
+
+    return c.json({
+      success: true,
+      data: reports,
+    })
+  } catch (error: any) {
+    console.error('Error fetching unreviewed reports:', error)
+    return c.json(
+      {
+        error: {
+          code: 'REPORTS_FETCH_ERROR',
+          message: error.message || 'Failed to fetch unreviewed reports',
           timestamp: new Date().toISOString(),
         },
       },
@@ -157,6 +182,7 @@ app.put('/:reportId/review', async (c) => {
       data: report,
     })
   } catch (error: any) {
+    if (error instanceof SyntaxError) throw error
     console.error('Error reviewing progress report:', error)
 
     if (error.name === 'ZodError') {
@@ -209,30 +235,6 @@ app.get('/instructor/:instructorId', async (c) => {
         error: {
           code: 'REPORTS_FETCH_ERROR',
           message: error.message || 'Failed to fetch instructor reports',
-          timestamp: new Date().toISOString(),
-        },
-      },
-      500
-    )
-  }
-})
-
-// GET /api/monitoring/progress-report/unreviewed
-app.get('/unreviewed', async (c) => {
-  try {
-    const reports = await getUnreviewedReports()
-
-    return c.json({
-      success: true,
-      data: reports,
-    })
-  } catch (error: any) {
-    console.error('Error fetching unreviewed reports:', error)
-    return c.json(
-      {
-        error: {
-          code: 'REPORTS_FETCH_ERROR',
-          message: error.message || 'Failed to fetch unreviewed reports',
           timestamp: new Date().toISOString(),
         },
       },

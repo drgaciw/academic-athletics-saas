@@ -18,17 +18,27 @@ function extractTag(block: string, tag: string): string {
   return m ? stripCdata(m[1].trim()) : ''
 }
 
+function extractAtomLinkHref(block: string): string {
+  const m = /<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\/?>/i.exec(block)
+  return m ? m[1].trim() : ''
+}
+
 export function parseRssItems(xml: string): RssItem[] {
   const items: RssItem[] = []
-  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi
+  const itemRe = /<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi
   let m: RegExpExecArray | null
   while ((m = itemRe.exec(xml)) !== null) {
     const block = m[1]
     const title = extractTag(block, 'title')
     const link =
+      extractAtomLinkHref(block) ||
       extractTag(block, 'link') ||
-      extractTag(block, 'guid')
-    const pubDate = extractTag(block, 'pubDate') || extractTag(block, 'updated')
+      extractTag(block, 'guid') ||
+      extractTag(block, 'id')
+    const pubDate =
+      extractTag(block, 'pubDate') ||
+      extractTag(block, 'updated') ||
+      extractTag(block, 'published')
     if (title || link) {
       items.push({ title: title || '(untitled)', link: link || '', pubDate })
     }

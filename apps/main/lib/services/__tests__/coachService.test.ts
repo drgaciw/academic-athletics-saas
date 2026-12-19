@@ -162,7 +162,19 @@ describe('CoachService', () => {
 
       expect(result).toEqual(mockResponse);
       expect(mockGet).toHaveBeenCalledWith(
-        `/coaches/${coachId}/students?sport=Basketball&team=Men%27s+Varsity&limit=10`,
+        `/coaches/${coachId}/students?sport=Basketball&team=Men%27s+Varsity&limit=10&offset=0`,
+        mockContext
+      );
+    });
+
+    it('should include zero values for limit and offset when explicitly provided', async () => {
+      const coachId = 'C123';
+      mockGet.mockResolvedValueOnce({ students: [], total: 0, limit: 0, offset: 0 });
+
+      await coachService.getStudentAthletes(coachId, { limit: 0, offset: 0 }, mockContext);
+
+      expect(mockGet).toHaveBeenCalledWith(
+        `/coaches/${coachId}/students?limit=0&offset=0`,
         mockContext
       );
     });

@@ -11,6 +11,8 @@ import {
   ForbiddenError,
 } from '@aah/api-utils'
 import { prisma } from '@aah/database'
+import { assertCanReadStudentCompliance } from '../middleware/studentAccess'
+import { formatStudentName } from './helpers'
 
 const routes = new Hono()
 
@@ -55,11 +57,13 @@ routes.get('/status/:studentId', async (c) => {
     throw new NotFoundError('Student not found', 'student')
   }
 
+  assertCanReadStudentCompliance(currentUser, student)
+
   const latestRecord = student.studentProfile.complianceRecords[0]
 
   return c.json(successResponse({
     studentId: student.studentProfile.studentId,
-    studentName: `${student.firstName} ${student.lastName}`,
+    studentName: formatStudentName(student, student.studentProfile.studentId),
     sport: student.studentProfile.sport,
     eligibilityStatus: student.studentProfile.eligibilityStatus,
     currentGpa: student.studentProfile.gpa,

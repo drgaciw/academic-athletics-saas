@@ -90,6 +90,7 @@ app.post('/import', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS import route error:', error);
     return c.json(
       {
@@ -153,6 +154,7 @@ app.post('/import/student', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS student import route error:', error);
     return c.json(
       {
@@ -217,6 +219,7 @@ app.post('/import/enrollments', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS enrollment import route error:', error);
     return c.json(
       {
@@ -280,6 +283,7 @@ app.post('/import/transcript', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS transcript import route error:', error);
     return c.json(
       {
@@ -330,6 +334,7 @@ app.post('/import/batch', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS batch import route error:', error);
     return c.json(
       {
@@ -393,6 +398,7 @@ app.post('/import/term', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS term import route error:', error);
     return c.json(
       {
@@ -443,6 +449,7 @@ app.post('/verify-eligibility', async (c) => {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (error instanceof SyntaxError) throw error;
     console.error('SIS eligibility verification route error:', error);
     return c.json(
       {

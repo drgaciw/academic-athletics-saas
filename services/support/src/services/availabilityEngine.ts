@@ -1,11 +1,31 @@
 import { prisma } from '@aah/database'
 import { IAvailabilityEngine, TimeSlot } from '../types'
 import { AppError } from '../middleware/errorHandler'
+import { resolveStudentProfile } from './studentResolver'
+
+interface AthleticScheduleEvent {
+  startTime?: string
+  endTime?: string
+}
+
+function extractAthleticEvents(athleticSchedule: unknown): AthleticScheduleEvent[] {
+  if (!athleticSchedule) return []
+  if (Array.isArray(athleticSchedule)) {
+    return athleticSchedule as AthleticScheduleEvent[]
+  }
+  if (
+    typeof athleticSchedule === 'object' &&
+    athleticSchedule !== null &&
+    Array.isArray((athleticSchedule as { events?: AthleticScheduleEvent[] }).events)
+  ) {
+    return (athleticSchedule as { events: AthleticScheduleEvent[] }).events
+  }
+  return []
+}
 
 export class AvailabilityEngine implements IAvailabilityEngine {
   /**
-   * Find optimal meeting times between two users
-   * Considers both users' schedules and finds common availability
+   * Find optimal meeting times between a tutor and student
    */
   async findOptimalTimes(
     tutorId: string,
@@ -15,53 +35,40 @@ export class AvailabilityEngine implements IAvailabilityEngine {
   ): Promise<TimeSlot[]> {
     try {
       const startDate = new Date()
-      const endDate = new Date(startDate.getTime() + 14 * 24 * 60 * 60 * 1000) // 14 days ahead
+      const endDate = new Date(startDate.getTime() + 14 * 24 * 60 * 60 * 1000)
 
       const optimalSlots: TimeSlot[] = []
 
-      // Get student's athletic schedule
-      const studentProfile = await prisma.studentProfile.findUnique({
-        where: { id: studentId },
-      })
+      const studentProfile = await resolveStudentProfile(studentId)
 
       if (!studentProfile) {
         throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
       }
 
-      // Mock implementation - in production, this would:
-      // 1. Fetch both users' existing commitments
-      // 2. Fetch athletic schedules
-      // 3. Find intersecting free time slots
-      // 4. Rank by optimal time (e.g., not too early, not too late)
-
       const currentDate = new Date(startDate)
 
-      while (currentDate <= endDate) {
+      while (currentDate <= endDate && optimalSlots.length < 20) {
         const dayOfWeek = currentDate.toLocaleDateString('en-US', { weekday: 'long' })
 
-        // Skip if not a preferred day
         if (preferredDays && preferredDays.length > 0 && !preferredDays.includes(dayOfWeek)) {
           currentDate.setDate(currentDate.getDate() + 1)
           continue
         }
 
-        // Skip weekends for academic support
         if (currentDate.getDay() === 0 || currentDate.getDay() === 6) {
           currentDate.setDate(currentDate.getDate() + 1)
           continue
         }
 
-        // Generate slots between 9 AM and 8 PM
-        for (let hour = 9; hour < 20; hour++) {
+        for (let hour = 9; hour < 20 && optimalSlots.length < 20; hour++) {
           const slotStart = new Date(currentDate)
           slotStart.setHours(hour, 0, 0, 0)
 
-          const slotEnd = new Date(slotStart)
-          slotEnd.setMinutes(duration)
+          const slotEnd = new Date(slotStart.getTime() + duration * 60_000)
 
-          // Check if this slot has conflicts
-          const hasConflict = await this.checkConflicts(studentId, slotStart, slotEnd) ||
-            await this.checkConflicts(tutorId, slotStart, slotEnd)
+          const hasConflict =
+            (await this.checkConflicts(studentProfile.userId, slotStart, slotEnd)) ||
+            (await this.checkConflicts(tutorId, slotStart, slotEnd))
 
           if (!hasConflict) {
             optimalSlots.push({
@@ -75,7 +82,6 @@ export class AvailabilityEngine implements IAvailabilityEngine {
         currentDate.setDate(currentDate.getDate() + 1)
       }
 
-      // Return top 20 optimal slots
       return optimalSlots.slice(0, 20)
     } catch (error) {
       if (error instanceof AppError) {
@@ -87,7 +93,7 @@ export class AvailabilityEngine implements IAvailabilityEngine {
   }
 
   /**
-   * Check if a user has any scheduling conflicts for a given time range
+   * Check if a user (student or tutor) has scheduling conflicts for a given time range
    */
   async checkConflicts(
     userId: string,
@@ -95,44 +101,52 @@ export class AvailabilityEngine implements IAvailabilityEngine {
     endTime: Date
   ): Promise<boolean> {
     try {
-      // In production, this would check:
-      // 1. Existing tutoring sessions
-      // 2. Mentoring sessions
-      // 3. Athletic schedule (practices, games, travel)
-      // 4. Class schedule
-      // 5. Study hall commitments
+      const studentProfile = await resolveStudentProfile(userId)
 
-      // Get student profile to check athletic schedule
-      const studentProfile = await prisma.studentProfile.findUnique({
-        where: { id: userId },
-      })
+      if (studentProfile?.athleticSchedule) {
+        const events = extractAthleticEvents(studentProfile.athleticSchedule)
+        for (const event of events) {
+          if (!event.startTime || !event.endTime) continue
+          const eventStart = new Date(event.startTime)
+          const eventEnd = new Date(event.endTime)
+          if (Number.isNaN(eventStart.getTime()) || Number.isNaN(eventEnd.getTime())) {
+            continue
+          }
 
-      if (studentProfile && studentProfile.athleticSchedule) {
-        // Check athletic schedule for conflicts
-        // athleticSchedule would be a JSON structure with scheduled events
-        const schedule = studentProfile.athleticSchedule as any
-
-        if (schedule && Array.isArray(schedule.events)) {
-          for (const event of schedule.events) {
-            const eventStart = new Date(event.startTime)
-            const eventEnd = new Date(event.endTime)
-
-            // Check for overlap
-            if (this.timesOverlap(startTime, endTime, eventStart, eventEnd)) {
-              return true // Conflict found
-            }
+          if (this.timesOverlap(startTime, endTime, eventStart, eventEnd)) {
+            return true
           }
         }
       }
 
-      // Mock additional conflict checks
-      // In production, query database for existing sessions, classes, etc.
-      const hasRandomConflict = Math.random() < 0.2 // 20% chance of conflict
+      const resolvedUserId = studentProfile?.userId ?? userId
+      const existingSessions = await prisma.tutoringSession.findMany({
+        where: {
+          status: 'SCHEDULED',
+          scheduledAt: { lt: endTime },
+          OR: [
+            { studentId: resolvedUserId },
+            { tutorId: userId },
+            { userId: resolvedUserId },
+          ],
+        },
+        select: {
+          scheduledAt: true,
+          duration: true,
+        },
+      })
 
-      return hasRandomConflict
+      for (const session of existingSessions) {
+        const sessionStart = new Date(session.scheduledAt)
+        const sessionEnd = new Date(sessionStart.getTime() + session.duration * 60_000)
+        if (this.timesOverlap(startTime, endTime, sessionStart, sessionEnd)) {
+          return true
+        }
+      }
+
+      return false
     } catch (error) {
       console.error('Error checking conflicts:', error)
-      // Return true to be safe - don't schedule if we can't verify availability
       return true
     }
   }
@@ -162,13 +176,11 @@ export class AvailabilityEngine implements IAvailabilityEngine {
       const currentDate = new Date(startDate)
 
       while (currentDate <= endDate) {
-        // Assume 8 AM to 10 PM are potential working hours
         for (let hour = 8; hour < 22; hour++) {
           const blockStart = new Date(currentDate)
           blockStart.setHours(hour, 0, 0, 0)
 
-          const blockEnd = new Date(blockStart)
-          blockEnd.setHours(hour + 1, 0, 0, 0)
+          const blockEnd = new Date(blockStart.getTime() + 60 * 60_000)
 
           const hasConflict = await this.checkConflicts(userId, blockStart, blockEnd)
 
@@ -197,11 +209,11 @@ export class AvailabilityEngine implements IAvailabilityEngine {
   getOptimalDuration(sessionType: 'tutoring' | 'mentoring' | 'study-group'): number {
     switch (sessionType) {
       case 'tutoring':
-        return 60 // 1 hour
+        return 60
       case 'mentoring':
-        return 45 // 45 minutes
+        return 45
       case 'study-group':
-        return 120 // 2 hours
+        return 120
       default:
         return 60
     }
@@ -218,17 +230,13 @@ export class AvailabilityEngine implements IAvailabilityEngine {
   ): Promise<TimeSlot[]> {
     try {
       const alternatives: TimeSlot[] = []
-      const searchStart = new Date(preferredTime)
-      searchStart.setHours(searchStart.getHours() - 2) // Start searching 2 hours before
-
-      const searchEnd = new Date(preferredTime)
-      searchEnd.setDate(searchEnd.getDate() + 7) // Search up to 7 days ahead
+      const searchStart = new Date(preferredTime.getTime() - 2 * 60 * 60_000)
+      const searchEnd = new Date(preferredTime.getTime() + 7 * 24 * 60 * 60_000)
 
       const freeBlocks = await this.getFreeTimeBlocks(userId, searchStart, searchEnd)
 
-      // Filter blocks that match the duration
       for (const block of freeBlocks) {
-        const blockDuration = (block.endTime.getTime() - block.startTime.getTime()) / 60000
+        const blockDuration = (block.endTime.getTime() - block.startTime.getTime()) / 60_000
 
         if (blockDuration >= duration) {
           alternatives.push(block)

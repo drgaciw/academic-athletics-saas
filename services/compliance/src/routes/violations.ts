@@ -11,6 +11,8 @@ import {
   ForbiddenError,
 } from '@aah/api-utils'
 import { prisma } from '@aah/database'
+import { assertCanReadStudentCompliance } from '../middleware/studentAccess'
+import { formatStudentName } from './helpers'
 
 const routes = new Hono()
 
@@ -22,6 +24,7 @@ routes.get('/violations/:studentId', async (c) => {
   const studentId = c.req.param('studentId')
   const currentUser = getUser(c)
   const correlationId = c.get('correlationId')
+  const statusFilter = c.req.query('status')
 
   try {
     checkPermission(c, 'compliance:read')
@@ -55,20 +58,66 @@ routes.get('/violations/:studentId', async (c) => {
     throw new NotFoundError('Student not found', 'student')
   }
 
-  const violations = student.studentProfile.complianceRecords
-    .filter(record => record.violations)
-    .map(record => ({
+  assertCanReadStudentCompliance(currentUser, student)
+
+  const complianceViolations = await prisma.complianceViolation.findMany({
+    where: {
+      studentId: student.studentProfile.id,
+      ...(statusFilter ? { status: statusFilter } : {}),
+    },
+    include: {
+      rule: {
+        select: {
+          ruleCode: true,
+          title: true,
+          category: true,
+          ruleType: true,
+          version: true,
+        },
+      },
+    },
+    orderBy: {
+      detectedAt: 'desc',
+    },
+  })
+
+  const violations = complianceViolations.map((v) => ({
+    id: v.id,
+    ruleId: v.ruleId,
+    ruleCode: v.rule?.ruleCode ?? null,
+    ruleTitle: v.rule?.title ?? null,
+    severity: v.severity,
+    violationType: v.violationType,
+    description: v.description,
+    status: v.status,
+    detectedAt: v.detectedAt,
+    resolvedAt: v.resolvedAt,
+    resolution: v.resolution,
+    resolvedBy: v.resolvedBy,
+  }))
+
+  const recordViolations = (student.studentProfile.complianceRecords ?? [])
+    .filter((record) => record.violations)
+    .map((record) => ({
       recordId: record.id,
       checkedAt: record.createdAt,
       violations: record.violations,
       ruleVersion: record.ruleVersion,
     }))
 
+  const activeViolations = violations.filter((v) => v.status === 'ACTIVE').length
+  const resolvedViolations = violations.filter(
+    (v) => v.status === 'RESOLVED' || v.status === 'WAIVED'
+  ).length
+
   return c.json(successResponse({
     studentId: student.studentProfile.studentId,
-    studentName: `${student.firstName} ${student.lastName}`,
+    studentName: formatStudentName(student, student.studentProfile.studentId),
     totalViolations: violations.length,
+    activeViolations,
+    resolvedViolations,
     violations,
+    recordViolations,
   }, correlationId))
 })
 

@@ -21,8 +21,8 @@ import { runAllRegulationChecks } from '../regulation/service'
 const routes = new Hono()
 
 const listQuerySchema = z.object({
-  page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(20),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
   unacknowledgedOnly: z
     .string()
     .optional()
@@ -40,6 +40,30 @@ function canViewRegulations(role: UserRole): boolean {
     role === UserRole.COMPLIANCE ||
     role === UserRole.COACH
   )
+}
+
+async function resolveDbUserIdForAck(user: {
+  id?: string
+  userId?: string
+  clerkId?: string
+}): Promise<string | null> {
+  const candidateId = user.userId || user.id
+  if (candidateId) {
+    const byId = await prisma.user.findUnique({
+      where: { id: candidateId },
+      select: { id: true },
+    })
+    if (byId) return byId.id
+  }
+  const clerkLookup = user.clerkId || candidateId
+  if (clerkLookup) {
+    const byClerk = await prisma.user.findUnique({
+      where: { clerkId: clerkLookup },
+      select: { id: true },
+    })
+    if (byClerk) return byClerk.id
+  }
+  return null
 }
 
 /**
@@ -71,10 +95,13 @@ routes.get('/regulations/changes', async (c) => {
     where.coachVisible = true
   }
 
+  const dbUserId = await resolveDbUserIdForAck(user)
+  const ackUserId = dbUserId ?? user.userId
+
   if (q.unacknowledgedOnly && user.role !== UserRole.COACH) {
     where.NOT = {
       acknowledgements: {
-        some: { userId: user.userId },
+        some: { userId: ackUserId },
       },
     }
   }
@@ -93,7 +120,7 @@ routes.get('/regulations/changes', async (c) => {
           select: { id: true, name: true, sourceType: true, feedUrl: true },
         },
         acknowledgements: {
-          where: { userId: user.userId },
+          where: { userId: ackUserId },
           select: { id: true },
         },
       },
@@ -153,6 +180,9 @@ routes.get('/regulations/changes/:id', async (c) => {
     throw new ForbiddenError('Missing compliance:read permission')
   }
 
+  const dbUserId = await resolveDbUserIdForAck(user)
+  const ackUserId = dbUserId ?? user.userId
+
   const row = await prisma.regulationChange.findUnique({
     where: { id },
     include: {
@@ -168,7 +198,7 @@ routes.get('/regulations/changes/:id', async (c) => {
         },
       },
       acknowledgements: {
-        where: { userId: user.userId },
+        where: { userId: ackUserId },
       },
       audienceMappings: true,
     },
@@ -245,13 +275,18 @@ routes.post(
       throw new NotFoundError('Change not found', 'regulationChange')
     }
 
+    const dbUserId = await resolveDbUserIdForAck(user)
+    if (!dbUserId) {
+      throw new NotFoundError('Compliance user record not found', 'user')
+    }
+
     await prisma.regulationAcknowledgement.upsert({
       where: {
-        changeId_userId: { changeId, userId: user.userId },
+        changeId_userId: { changeId, userId: dbUserId },
       },
       create: {
         changeId,
-        userId: user.userId,
+        userId: dbUserId,
         notes: notes ?? null,
       },
       update: {
