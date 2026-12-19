@@ -1,9 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
-  "buildCommand": "mkdir -p public && printf 'User-agent: *\\nDisallow: /api/\\n' > public/robots.txt",
+  "buildCommand": "node build-regulation.mjs",
   "functions": {
-    "api/regulation.ts": {
+    "api/regulation.mjs": {
       "maxDuration": 60
     }
   },
