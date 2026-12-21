@@ -11,6 +11,7 @@ import {
   startNodeServer,
   shouldStartNodeServer,
 } from '@aah/api-utils'
+import { requireStaffRole } from './middleware/staffRole'
 
 // Import routes
 import performanceRoutes from './routes/performance'
@@ -85,6 +86,13 @@ app.get('/', (c) => {
 app.use('/api/*', requireAuth())
 app.use('/api/*', rateLimitMiddleware())
 
+// Open to any signed-in user, because it checks each channel itself: students may
+// subscribe to their own. It must stay above the role limit.
+app.route('/api/monitoring/pusher', pusherRoutes)
+
+// Everything below is for admin and compliance staff only
+app.use('/api/*', requireStaffRole())
+
 // Mount protected routes
 app.route('/api/monitoring/performance', performanceRoutes)
 app.route('/api/monitoring/progress-report', reportsRoutes)
@@ -92,7 +100,6 @@ app.route('/api/monitoring/alerts', alertsRoutes)
 app.route('/api/monitoring/intervention', interventionRoutes)
 app.route('/api/monitoring/analytics', analyticsRoutes)
 app.route('/api/monitoring/risk-assessment', riskRoutes)
-app.route('/api/monitoring/pusher', pusherRoutes)
 
 // 404 handler
 app.notFound((c) => {

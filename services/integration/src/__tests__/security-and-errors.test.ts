@@ -104,6 +104,8 @@ describe('Integration service security, auth, CORS, rate-limiting & error handli
       email: 'staff@example.com',
       metadata: { userId: 'user-1', role: 'ADMIN' },
     })
+    const db = await import('@aah/database')
+    ;(db.prisma.user.findUnique as jest.Mock).mockResolvedValue({ role: 'ADMIN' })
 
     const res = await app.request('/api/integration/email/send', {
       method: 'POST',
