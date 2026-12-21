@@ -14,6 +14,7 @@
 
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   correlationMiddleware,
@@ -38,12 +39,13 @@ import profileRoutes from './routes/profile'
 import rolesRoutes from './routes/roles'
 import syncRoutes from './routes/sync'
 
-const loadEnvFile = (process as typeof process & {
-  loadEnvFile?: (path?: string) => void
-}).loadEnvFile
-
-loadEnvFile?.(resolve(process.cwd(), '.env'))
-loadEnvFile?.(resolve(process.cwd(), '../../.env'))
+// Load .env files when present; deployments and CI set real environment variables
+for (const file of ['.env', '../../.env']) {
+  const path = resolve(process.cwd(), file)
+  if (existsSync(path)) {
+    process.loadEnvFile(path)
+  }
+}
 
 // Validate environment variables
 const env = validateEnv(userServiceEnvSchema)

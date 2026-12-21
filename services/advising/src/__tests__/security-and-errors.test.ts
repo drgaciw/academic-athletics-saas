@@ -5,6 +5,9 @@ jest.mock('@clerk/backend', () => ({
 const baseEnv = {
   DATABASE_URL: 'postgresql://localhost:5432/aah',
   CLERK_SECRET_KEY: 'sk_test_placeholder',
+  JWT_SECRET: 'a'.repeat(32),
+  ENCRYPTION_KEY: 'b'.repeat(32),
+  AI_SERVICE_URL: 'http://localhost:3007',
   ALLOWED_ORIGINS: ' *, https://advising.example.com ',
   CORS_CREDENTIALS: 'true',
   NODE_ENV: 'test',

@@ -34,6 +34,8 @@ jest.mock('@aah/database', () => ({
 const baseEnv = {
   DATABASE_URL: 'postgresql://localhost:5432/aah',
   CLERK_SECRET_KEY: 'sk_test_placeholder',
+  JWT_SECRET: 'a'.repeat(32),
+  ENCRYPTION_KEY: 'b'.repeat(32),
   CLERK_WEBHOOK_SECRET: 'whsec_dGVzdF9zZWNyZXQ=',
   ALLOWED_ORIGINS: ' *, https://user.example.com ',
   CORS_CREDENTIALS: 'true',

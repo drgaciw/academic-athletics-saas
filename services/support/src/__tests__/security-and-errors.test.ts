@@ -23,6 +23,8 @@ import { AppError } from '../middleware/errorHandler'
 const baseEnv = {
   DATABASE_URL: 'postgresql://localhost:5432/aah',
   CLERK_SECRET_KEY: 'sk_test_placeholder',
+  JWT_SECRET: 'a'.repeat(32),
+  ENCRYPTION_KEY: 'b'.repeat(32),
   ALLOWED_ORIGINS: ' *, https://support.example.com ',
   CORS_CREDENTIALS: 'true',
   NODE_ENV: 'test',
