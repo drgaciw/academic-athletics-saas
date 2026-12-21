@@ -4,17 +4,17 @@
  */
 
 import { Hono } from 'hono'
-import { getUser, checkPermission } from '@aah/auth'
+import { getUser } from '@aah/auth'
 import {
   successResponse,
   errorResponse,
   validateRequest,
   CommonSchemas,
   NotFoundError,
-  ForbiddenError,
 } from '@aah/api-utils'
 import { prisma } from '@aah/database'
 import { z } from 'zod'
+import { assertUserAccess } from '../middleware/userAccess'
 
 const profile = new Hono()
 
@@ -40,23 +40,14 @@ type UpdateProfileInput = z.infer<typeof updateProfileSchema>
  * 
  * Authorization:
  * - Users can access their own profile
- * - Admins can access any profile
+ * - Students cannot access anyone else's profile
+ * - Other roles need the user:read permission
  */
 profile.get('/:id', async (c) => {
   const userId = c.req.param('id')
-  const currentUser = getUser(c)
   const correlationId = c.get('correlationId')
 
-  // Check if user is accessing their own profile or has permission
-  if (currentUser.userId !== userId) {
-    try {
-      checkPermission(c, 'user:read')
-    } catch (error) {
-      throw new ForbiddenError(
-        'You do not have permission to access this profile'
-      )
-    }
-  }
+  await assertUserAccess(c, userId, 'user:read')
 
   // Fetch user profile from database
   const user = await prisma.user.findUnique({
@@ -82,27 +73,17 @@ profile.get('/:id', async (c) => {
  * 
  * Authorization:
  * - Users can update their own profile
- * - Admins can update any profile
+ * - Updating anyone else's profile needs the user:write permission (admins only)
  */
 profile.put(
   '/:id',
   validateRequest(updateProfileSchema, 'json'),
   async (c) => {
     const userId = c.req.param('id')
-    const currentUser = getUser(c)
     const correlationId = c.get('correlationId')
     const validatedData = c.get('validated_json') as UpdateProfileInput
 
-    // Check if user is updating their own profile or has permission
-    if (currentUser.userId !== userId) {
-      try {
-        checkPermission(c, 'user:write')
-      } catch (error) {
-        throw new ForbiddenError(
-          'You do not have permission to update this profile'
-        )
-      }
-    }
+    await assertUserAccess(c, userId, 'user:write')
 
     // Check if user exists
     const existingUser = await prisma.user.findUnique({

@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
+import { denyUnlessStudentAccess } from '../middleware/studentAccess'
 import { advisingAgent } from '../services/advisingAgent'
 import { AdvisingRequestSchema } from '../types'
 
@@ -11,6 +12,9 @@ export const advisingRouter = new Hono()
 advisingRouter.post('/recommend', zValidator('json', AdvisingRequestSchema), async (c) => {
   try {
     const { studentId, term, preferredCourses, constraints } = c.req.valid('json')
+
+    const denied = await denyUnlessStudentAccess(c, studentId)
+    if (denied) return denied
 
     const recommendation = await advisingAgent.recommendCourses(studentId, term, {
       preferredCourses,

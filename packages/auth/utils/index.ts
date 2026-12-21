@@ -175,6 +175,42 @@ export function userHasAnyRole(
 }
 
 /**
+ * Map a database (Prisma) role to the role used for permission checks.
+ * The two enums differ: STUDENT -> STUDENT_ATHLETE and STAFF -> MENTOR.
+ */
+export function authRoleFromDatabaseRole(role: string): UserRole | null {
+  switch (role) {
+    case 'STUDENT':
+      return UserRole.STUDENT_ATHLETE
+    case 'STAFF':
+      return UserRole.MENTOR
+    default:
+      return isValidRole(role) ? role : null
+  }
+}
+
+/**
+ * Decide whether a viewer may access a record that belongs to one person.
+ * Owners always may. Students never may access anyone else's record, whatever
+ * permissions their role holds. Other roles need `permission`.
+ */
+export function canAccessOwnedRecord(
+  viewer: { databaseRole: string; isOwner: boolean },
+  permission: Permission
+): boolean {
+  if (viewer.isOwner) {
+    return true
+  }
+
+  const role = authRoleFromDatabaseRole(viewer.databaseRole)
+  if (role === null || role === UserRole.STUDENT_ATHLETE) {
+    return false
+  }
+
+  return hasPermission(role, permission)
+}
+
+/**
  * Validate user role
  */
 export function isValidRole(role: string): role is UserRole {

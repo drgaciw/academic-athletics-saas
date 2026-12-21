@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
+import { denyUnlessStudentAccess } from '../middleware/studentAccess'
 import { predictiveAnalytics } from '../services/predictiveAnalytics'
 import { RiskAssessmentSchema } from '../types'
 
@@ -11,6 +12,9 @@ export const predictRouter = new Hono()
 predictRouter.post('/risk', zValidator('json', RiskAssessmentSchema), async (c) => {
   try {
     const { studentId, includeRecommendations, timeframe } = c.req.valid('json')
+
+    const denied = await denyUnlessStudentAccess(c, studentId)
+    if (denied) return denied
 
     const prediction = await predictiveAnalytics.predictRisk(studentId, {
       includeRecommendations,
