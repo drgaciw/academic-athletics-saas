@@ -2,6 +2,12 @@ jest.mock('@clerk/backend', () => ({
   verifyToken: jest.fn(),
 }))
 
+const mockFindUser = jest.fn()
+
+jest.mock('@aah/database', () => ({
+  prisma: { user: { findUnique: (...args: unknown[]) => mockFindUser(...args) } },
+}))
+
 const mockGetUnreviewedReports = jest.fn()
 const mockGetProgressReport = jest.fn()
 const mockGetInterventionStats = jest.fn()
@@ -84,13 +90,14 @@ describe('Monitoring service security, auth, CORS, route ordering & error handli
     return mod.default
   }
 
-  async function mockAuth(role: string = 'COACH', userId: string = 'coach-1') {
+  async function mockAuth(role: string = 'COMPLIANCE', userId: string = 'compliance-1') {
     const clerk = await import('@clerk/backend')
     ;(clerk.verifyToken as jest.Mock).mockResolvedValue({
       sub: `clerk_${userId}`,
       email: `${userId}@example.com`,
       metadata: { userId, role },
     })
+    mockFindUser.mockResolvedValue({ role })
   }
 
   it('keeps GET /health and GET / public (200) with security headers', async () => {
@@ -132,7 +139,7 @@ describe('Monitoring service security, auth, CORS, route ordering & error handli
 
   it('returns 400 INVALID_JSON (not 500) on malformed JSON across monitoring POST routes and applies post-auth rate limiting', async () => {
     const app = await loadApp()
-    await mockAuth('COACH', 'coach-1')
+    await mockAuth('COMPLIANCE', 'compliance-1')
 
     const routes = [
       '/api/monitoring/alerts',

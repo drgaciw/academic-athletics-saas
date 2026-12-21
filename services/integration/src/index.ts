@@ -11,6 +11,7 @@ import {
   startNodeServer,
   shouldStartNodeServer,
 } from '@aah/api-utils';
+import { requireStaffRole } from './middleware/staffRole';
 
 // Import routes
 import travelLetterRoutes from './routes/travelLetter';
@@ -63,6 +64,9 @@ app.get('/health', (c) => {
 // Zero-Trust authentication and post-auth rate limiting on all /api/* routes
 app.use('/api/*', requireAuth());
 app.use('/api/*', rateLimitMiddleware());
+
+// Every route below is for admin and compliance staff only
+app.use('/api/*', requireStaffRole());
 
 // Routes
 app.route('/api/integration/travel-letter', travelLetterRoutes);
