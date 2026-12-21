@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 // traces the function. Keep the normal Hono service build unchanged.
 await build({
   entry: { regulation: 'src/regulation-handler.ts' },
-  outDir: 'api',
+  outDir: 'dist',
   format: ['esm'],
   outExtension: () => ({ js: '.mjs' }),
   platform: 'node',
