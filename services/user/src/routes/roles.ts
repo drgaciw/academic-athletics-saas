@@ -4,13 +4,13 @@
  */
 
 import { Hono } from 'hono'
-import { getUser, checkPermission } from '@aah/auth'
+import { getUser } from '@aah/auth'
 import {
   successResponse,
   NotFoundError,
-  ForbiddenError,
 } from '@aah/api-utils'
 import { prisma } from '@aah/database'
+import { assertUserAccess } from '../middleware/userAccess'
 import { getPermissionsForPrismaRole } from '../utils/roleMapping'
 
 const roles = new Hono()
@@ -25,23 +25,14 @@ const roles = new Hono()
  * 
  * Authorization:
  * - Users can access their own roles
- * - Admins can access any user's roles
+ * - Students cannot access anyone else's roles
+ * - Other roles need the user:read permission
  */
 roles.get('/:id', async (c) => {
   const userId = c.req.param('id')
-  const currentUser = getUser(c)
   const correlationId = c.get('correlationId')
 
-  // Check if user is accessing their own roles or has permission
-  if (currentUser.userId !== userId) {
-    try {
-      checkPermission(c, 'user:read')
-    } catch (error) {
-      throw new ForbiddenError(
-        'You do not have permission to access this information'
-      )
-    }
-  }
+  await assertUserAccess(c, userId, 'user:read')
 
   // Fetch user from database
   const user = await prisma.user.findUnique({

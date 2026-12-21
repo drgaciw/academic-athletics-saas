@@ -122,7 +122,10 @@ describe('User service security, unified error handling & rate-limit ordering', 
       metadata: { userId: 'admin-1', role: 'ADMIN' },
     })
     const db = await import('@aah/database')
-    ;(db.prisma.user.findUnique as jest.Mock).mockResolvedValue(null)
+    // The caller exists as an admin; the requested profile does not.
+    ;(db.prisma.user.findUnique as jest.Mock).mockImplementation(async ({ where }) =>
+      where.clerkId === 'clerk_admin_1' ? { id: 'admin-1', role: 'ADMIN' } : null
+    )
 
     const res = await server.fetch(
       new Request('http://localhost/api/user/profile/nonexistent', {

@@ -99,6 +99,8 @@ export {
   userHasRole,
   userHasAnyRole,
   isValidRole,
+  authRoleFromDatabaseRole,
+  canAccessOwnedRecord,
   createUserContext,
   verifyTokenClaims,
   extractBearerToken,
