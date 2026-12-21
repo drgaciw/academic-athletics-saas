@@ -40,6 +40,8 @@ describe('Compliance service security & error-handling invariants', () => {
     jest.clearAllMocks()
     process.env.DATABASE_URL = 'postgresql://localhost:5432/aah'
     process.env.CLERK_SECRET_KEY = 'sk_test_placeholder'
+    process.env.JWT_SECRET = 'a'.repeat(32)
+    process.env.ENCRYPTION_KEY = 'b'.repeat(32)
     process.env.ALLOWED_ORIGINS = ' *, https://compliance.example.com '
     process.env.CORS_CREDENTIALS = 'true'
     process.env.NODE_ENV = 'test'
