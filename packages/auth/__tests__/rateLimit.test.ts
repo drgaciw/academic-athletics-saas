@@ -61,12 +61,14 @@ describe('rateLimitMiddleware', () => {
   });
 
   it('forwards options.message, uses RATE_LIMIT_EXCEEDED error code, and clamps Retry-After >= 1', async () => {
-    const store = new MemoryRateLimitStore(10);
+    // Long enough that the window cannot reset between the two requests on a slow machine
+    const windowMs = 60_000;
+    const store = new MemoryRateLimitStore(windowMs);
     const app = new Hono();
     app.use(
       '*',
       rateLimitMiddleware({
-        windowMs: 10,
+        windowMs,
         max: 1,
         store,
         message: 'Custom AI rate limit message',
